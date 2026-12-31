@@ -1,4 +1,5 @@
 import * as C from './config';
+import { lookOf, sub } from './sprites';
 import { Game } from './game';
 import { Input } from './input';
 import { Renderer } from './render';
@@ -12,7 +13,7 @@ let ui: UI;
 const input = new Input(cv, el('stick'), el('pad'), k => ui.key(k));
 ui = new UI(input, snd);
 const game = new Game(load() ?? fresh(), input, snd, {
-  toast: (m, k) => ui.toast(m, k), tip: (i, m) => ui.tip(i, m), dock: (r, up) => { ui.dock(r, up); store(game.s); }, station: (b, r, f) => { ui.station(b, r, f); store(game.s); },
+  quest: (ch, g, pay, end) => ui.quest(ch, g, pay, end), toast: (m, k) => ui.toast(m, k), tip: (i, m) => ui.tip(i, m), dock: (r, up) => { ui.dock(r, up); store(game.s); }, station: (b, r, f) => { ui.station(b, r, f); store(game.s); },
   relic: i => ui.relic(i), dead: (c, n) => ui.dead(c, n), win: () => { ui.win(); store(game.s); }, biome: b => ui.banner(b), sky: (t, h, c) => ui.sky(t, h, c), save: () => { store(game.s); },
 });
 ui.bind(game); ui.title();
@@ -20,7 +21,7 @@ const r = new Renderer(cv, game);
 input.onPoint = (x, y, fresh) => { if (fresh && game.onShip(...r.toWorld(x, y))) return; const [wx, wy] = r.toWorld(x, y, fresh ? 110 : 0); game.goTo(wx, wy, fresh); };
 input.onTap = (x, y) => { const [wx, wy] = r.toWorld(x, y); if (game.onShip(wx, wy)) game.cast(); };
 r.resize(); addEventListener('resize', () => { r.resize(); input.reset(); });
-if (new URLSearchParams(location.search).has('debug')) (window as any).palung = { game, ui, input, r };
+if (new URLSearchParams(location.search).has('debug')) (window as any).palung = { game, ui, input, r, sub, look: lookOf };
 
 let last = performance.now(), slowT = 0, slowN = 0;
 function frame(now: number) {

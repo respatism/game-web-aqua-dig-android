@@ -11,8 +11,11 @@ export const oreIcon = (i: number) => make('o' + i, c => { c.scale(1.15, 1.15); 
 export const relicIcon = (i: number, known: boolean) => make(`r${i}${known}`, c => {
   S.relic(c, i); if (!known) { c.globalCompositeOperation = 'source-in'; c.fillStyle = '#8fb0b0'; c.fillRect(-1, -1, 2, 2); }
 }, 144);
-const FOCUS: Record<C.UpKey, [number, number, number]> = { drill: [.4, .03, 1.7], oxy: [-.08, -.2, 1.6], hull: [.02, 0, .85], cargo: [-.05, .16, 1.5], engine: [-.38, 0, 1.6], lamp: [.24, -.14, 1.8] };
-export const upIcon = (k: C.UpKey, look: S.Look) => make(`u${k}${JSON.stringify(look)}`, c => { const [x, y, z] = FOCUS[k]; c.scale(z, z); c.translate(-x, -y); S.sub(c, look, 1.05, 0, false); });
+/** Ikon upgrade memotret bagian yang berubah pada kapal yang sedang dipakai. */
+export const upIcon = (k: C.UpKey, look: S.Look, id: C.ShipId, mark: number) => make(`u${k}${id}${mark}${JSON.stringify(look)}`, c => {
+  const r = S.RIG[id], at: Record<C.UpKey, [number, number, number]> = { drill: [r.nose[0] + .12, r.nose[1], id === 'narwhal' ? 1.15 : 1.6], oxy: [r.tank[0] + .12, r.tank[1] + .04, 1.7], hull: [0, 0, .85], cargo: [r.box[0], r.box[1] + .05, 1.7], engine: [r.jet[0] - .1, r.jet[1], 1.6], lamp: [r.lamp[1][0], r.lamp[1][1], 1.8] };
+  const [x, y, z] = at[k]; c.scale(z, z); c.translate(-x, -y); S.sub(c, look, 1.05, 0, false, S.YAW, 0, id, mark);
+});
 /** Kapal di Hangar; `dark` menampilkan siluetnya saja. */
 export const hullIcon = (id: C.ShipId, look: S.Look, mark: number, dark: boolean) => make(`h${id}${mark}${dark}${dark ? '' : JSON.stringify(look)}`, c => {
   c.scale(.72, .72); if (id === 'narwhal') { c.scale(.88, .88); c.translate(-.1, 0); } S.sub(c, dark ? { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 } : look, 1.05, 0, false, S.YAW, 0, id, dark ? 1 : mark);

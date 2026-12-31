@@ -164,7 +164,7 @@ export const BOSS: CreatureDef = { key: 'maw', name: 'Nightmaw', hp: 4.2, dmg: 2
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // atas, kanan, bawah, kiri
 
 // ---------- Pencapaian yang membuka kapal dan modul ----------
-export type GoalKey = 'depth' | 'relic' | 'job' | 'boss' | 'alpha' | 'kill' | 'fever' | 'heart';
+export type GoalKey = 'depth' | 'relic' | 'job' | 'boss' | 'alpha' | 'kill' | 'fever' | 'heart' | 'sell' | 'up' | 'station' | 'fleet' | 'mod' | 'mark';
 export interface Goal { k: GoalKey; n: number }
 
 // ---------- Kapal ----------
@@ -209,3 +209,17 @@ export const MODS: Mod[] = [
 export const modOf = (id: ModId) => MODS.find(m => m.id === id)!;
 export const RANK_COST = [1, 3, 8];           // pengali biaya tingkat 1 sampai 3
 export const SLOT_AT: Goal[] = [{ k: 'depth', n: 240 }, { k: 'depth', n: 480 }, { k: 'heart', n: 1 }]; // slot ke-3, 4, 5
+
+// ---------- Misi utama ----------
+/** Tiap bab menampilkan semua misinya sekaligus; bab berikutnya terbuka setelah semuanya selesai. `pay` per misi, bonus bab dua kalinya. */
+export interface Chapter { name: string; story: string; end: string; pay: number; goals: Goal[] }
+export const STORY: Chapter[] = [
+  { name: 'First Breath', story: 'An old captain left you a small yellow sub and half a map. The map only says: go down.', end: 'You are ready for deeper water.', pay: 60, goals: [{ k: 'depth', n: 30 }, { k: 'sell', n: 150 }, { k: 'up', n: 3 }, { k: 'job', n: 2 }, { k: 'depth', n: 80 }] },
+  { name: 'The Lost Convoy', story: 'Three ships vanished on one calm night. Their wrecks begin just past the reef.', end: 'Every wreck pointed the same way: down.', pay: 350, goals: [{ k: 'station', n: 1 }, { k: 'relic', n: 2 }, { k: 'kill', n: 15 }, { k: 'fleet', n: 2 }, { k: 'up', n: 10 }] },
+  { name: 'Crystal Song', story: 'Crystals hum in the dark. Something large hums back at night.', end: 'The song has words now. It is a warning.', pay: 1800, goals: [{ k: 'station', n: 2 }, { k: 'mod', n: 3 }, { k: 'relic', n: 5 }, { k: 'fever', n: 8 }, { k: 'alpha', n: 2 }] },
+  { name: 'Fire Below', story: 'The water boils here. Whoever built the city below kept this fire burning on purpose.', end: 'Past the fire, you see lights that are not fish.', pay: 6000, goals: [{ k: 'station', n: 3 }, { k: 'boss', n: 1 }, { k: 'fleet', n: 3 }, { k: 'job', n: 12 }, { k: 'up', n: 20 }] },
+  { name: 'The Sleeping City', story: 'Streets, towers, and one great door. Everything points at a single light.', end: 'The door is open. The light is a heartbeat.', pay: 15000, goals: [{ k: 'station', n: 4 }, { k: 'relic', n: 10 }, { k: 'mark', n: 2 }, { k: 'alpha', n: 8 }, { k: 'depth', n: 560 }] },
+  { name: 'Heart of the Abyss', story: 'The last line of the map, in the old captain’s hand: it was waiting for you.', end: 'You finished the map. The sea is still bigger than it.', pay: 40000, goals: [{ k: 'heart', n: 1 }, { k: 'up', n: 26 }, { k: 'relic', n: 13 }, { k: 'mod', n: 10 }] },
+  { name: 'Legend of the Deep', story: 'No map left to follow. Now the other captains follow you.', end: 'Harbors tell your story. Nothing is left to prove.', pay: 80000, goals: [{ k: 'fleet', n: 6 }, { k: 'relic', n: 15 }, { k: 'mod', n: 15 }, { k: 'mark', n: 3 }, { k: 'kill', n: 400 }, { k: 'heart', n: 2 }] },
+];
+export const questId = (ch: number, i: number) => `${ch}.${i}`;

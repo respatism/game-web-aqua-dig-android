@@ -1,8 +1,8 @@
 import * as C from './config';
-import { Game, Receipt, Stats, goalNow, met, mod, sets, slotsOf, statsOf } from './game';
+import { Game, Receipt, Stats, chapterOf, goalNow, met, mod, sets, slotsOf, statsOf, tracked } from './game';
 import { Contract, ControlMode, decode, encode, fresh, store } from './save';
 import * as I from './icons';
-import { sub, tile } from './sprites';
+import { lookOf, sub, tile } from './sprites';
 import { Input } from './input';
 import { Sound } from './audio';
 import { T, lang, setLang } from './i18n';
@@ -58,6 +58,7 @@ export class UI {
     this.bar('o2', p.o2 / g.st.o2); this.put('o2n', String(Math.ceil(p.o2))); this.cls('o2w', 'low', p.o2 < g.st.o2 * .25);
     this.bar('hp', p.hp / g.st.hp); this.put('hpn', String(Math.ceil(Math.max(0, p.hp)))); this.cls('hpw', 'low', p.hp < g.st.hp * .3);
     this.put('money', short(g.s.money)); this.put('depth', p.cy < C.OFF ? '0 m' : `${C.depthM(p.cy)} m`); this.put('cargo', `${g.load}/${g.st.cap}`); this.cls('cargow', 'full', g.load >= g.st.cap);
+    { const q = tracked(g.s), k = q ? `${q.id}${lang()}` : ''; this.cls('quest', 'on', !!q); if (q) { if (this.last['q-t'] !== k) { this.last['q-t'] = k; $('q-t').textContent = this.goalText(q.g); } const [a, b, u] = this.prog(q.g); this.put('q-n', `${short(a)}/${short(b)}${u}`); this.bar('q-k', a / b); } this.cls('depthw', 'best', p.cy > C.OFF + 9 && C.depthM(p.cy) >= g.s.best); }
     this.bar('fev', g.fever / 100); this.cls('fevw', 'on', g.fever > 1 || g.combo > 1); this.cls('fevw', 'max', g.feverT > 0); this.put('combo', g.feverT > 0 ? 'FEVER!' : g.combo > 1 ? T('Combo {0}×', g.combo) : 'Fever');
     const se = g.season, ni = g.night, sk = `${se}${ni}${lang()}`; if (this.last.sky !== sk) { this.last.sky = sk; $<HTMLImageElement>('sky-s').src = I.seasonIcon(se); $<HTMLImageElement>('sky-n').src = I.sunIcon(!ni); $('sky').setAttribute('aria-label', this.skyName()); $('sky').classList.toggle('night', ni); }
     { const k = g.s.clock % C.DAY / C.DAY; this.bar('sky-k', ni ? (k - C.NIGHT0) / (C.NIGHT1 - C.NIGHT0) : (k >= C.NIGHT1 ? k - C.NIGHT1 : k + 1 - C.NIGHT1) / (C.NIGHT0 + 1 - C.NIGHT1)); }
@@ -69,7 +70,7 @@ export class UI {
   private show(n: Note) { const t = $('toast'), b = document.createElement('b'); this.now = n.m + n.h; b.textContent = n.m; b.style.color = n.col; t.replaceChildren(b, n.h && ' ' + n.h); t.dataset.k = n.k; this.cls('toast', 'on', true); this.toastT = n.h ? 3 : 2.2; }
   private note(n: Note) {
     if (this.toastT > 0 && this.now === n.m + n.h) return void (this.toastT = 2.2);
-    if (this.toastT <= 0 || n.k === 'warn' || !this.input.enabled) return this.show(n); // bahaya menyela antrean
+    if (this.toastT <= 0 || n.k === 'warn' || n.k === 'quest' || !this.input.enabled) return this.show(n); // bahaya dan misi menyela antrean
     if (!this.notes.some(q => q.m === n.m)) { this.notes.push(n); if (this.notes.length > 3) this.notes.shift(); }
   }
   toast(m: string, kind = 'info') { this.note({ m, h: '', k: kind, col: '' }); }
@@ -81,7 +82,7 @@ export class UI {
   private skyName() { const s = this.g.s; return T('{0}, day {1} of {2}', T(C.SEASONS[this.g.season].name), Math.floor(s.clock / C.DAY) % C.SEASON_DAYS + 1, C.SEASON_DAYS) + ' · ' + (this.g.night ? T('Night') : T('Daytime')); }
 
   // ---------- Panel ----------
-  private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; $('toast').classList.toggle('low', !!id); if (id) this.input.reset(); this.confirm = ''; }
+  private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; $('toast').classList.toggle('low', !!id); if (id) { this.input.reset(); this.notes = this.notes.filter(n => n.k !== 'info'); if ($('toast').dataset.k === 'info') this.toastT = 0; } this.confirm = ''; }
   title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
   dock(r: Receipt, up = false) {
     this.receipt = r; if (up) { this.input.enabled = false; setTimeout(() => { if (this.g.mode === 'panel' && this.g.p.cy === 0 && !document.querySelector('.panel:not([hidden])')) this.dock(r); }, 800); return; }
@@ -91,9 +92,9 @@ export class UI {
     const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;
     const se = C.SEASONS[this.g.season], ni = this.g.night; $('d-sky').innerHTML = `<img src="${I.seasonIcon(this.g.season)}" alt=""><p><b>${this.skyName()}</b>${T(se.bad)} ${T(se.good)}</p><button class="alt" data-a="rest" data-v="${ni ? 'day' : 'night'}"><img src="${I.sunIcon(!ni)}" alt="">${ni ? T('Sleep till dawn') : T('Wait for night')}</button>`;
     const badge: Partial<Record<Tab, number>> = { con: s.contracts.filter(c => c.have >= c.need).length, ship: C.SHIPS.filter(q => this.canGet(q)).length, map: +this.g.picked, lab: C.MODS.filter(m => !s.mods[m.id] && met(s, m.need) && s.money >= this.g.modCost(m)).length };
-    $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['ship', T('Hangar')], ['lab', T('Lab')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Jobs')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${badge[k] ? `<em>${badge[k]}</em>` : ''}</button>`).join('');
+    $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['ship', T('Hangar')], ['lab', T('Lab')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Missions')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${badge[k] ? `<em>${badge[k]}</em>` : ''}</button>`).join('');
     $('d-body').innerHTML = { up: () => this.vUp(), ship: () => this.vShip(), lab: () => this.vLab(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
-    $('dock').dataset.tab = this.tab; $('d-pre').hidden = this.tab !== 'up' && this.tab !== 'ship'; $('d-pre').classList.toggle('hang', this.tab === 'ship');
+    $('dock').dataset.tab = this.tab; $('d-pre').hidden = !['up', 'ship', 'lab'].includes(this.tab); $('d-pre').classList.toggle('hang', this.tab === 'ship');
   }
   private btn(a: string, v: string, cost: number) { const ok = this.g.s.money >= cost; return `<button class="buy" data-a="${a}" data-v="${v}" ${ok ? '' : 'aria-disabled="true"'}>${short(cost)} ${coin}</button>`; }
   private vUp() {
@@ -101,15 +102,29 @@ export class UI {
     const val = (k: C.UpKey, st: Stats) => ({ drill: T('Power {0}', dec(st.power)), oxy: T('{0} seconds', st.o2), hull: st.safe > 900 ? T('{0} HP, safe at any depth', st.hp) : T('{0} HP, safe to {1} m', st.hp, st.safe * C.M), cargo: T('{0} slots', st.cap), engine: T('Speed {0}', dec(st.speed)), lamp: T('Sight {0} m', dec(st.light * C.M, 0)) })[k];
     return '<ul class="rows">' + C.UPGRADES.map(u => {
       const lv = s.lv[u.key], max = lv >= 5, look = { ...s.lv, [u.key]: Math.min(5, lv + 1) }, next = statsOf({ ...s, lv: look });
-      return `<li><img class="ic" src="${I.upIcon(u.key, look)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, u.cost[lv])}</li>`;
+      return `<li><img class="ic" src="${I.upIcon(u.key, look, s.ship, this.g.markNow)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, u.cost[lv])}</li>`;
     }).join('') + '</ul>';
   }
-  private goalText(g: C.Goal) { return ({ depth: T('Reach {0} m', g.n), relic: T('Find {0} relics', g.n), job: T('Finish {0} jobs', g.n), boss: T('Defeat the Nightmaw {0}×', g.n), alpha: T('Defeat {0} Alphas', g.n), kill: T('Defeat {0} creatures', g.n), fever: T('Trigger Fever {0} times', g.n), heart: T('Find the Heart of the Abyss') })[g.k]; }
+  private look() { const s = this.g.s; return lookOf(s.lv, s.on.map(id => ({ col: C.modOf(id).col, r: s.mods[id] ?? 1 }))); }
+  /** Angka kemajuan misi; misi stasiun dihitung dalam meter. */
+  private prog(g: C.Goal): [number, number, string] { const s = this.g.s; if (g.k === 'station') { const n = g.n * C.ZONE * C.M; return [met(s, g) ? n : Math.min(n - 1, s.best), n, ' m']; } return [Math.min(g.n, goalNow(s, g)), g.n, g.k === 'depth' ? ' m' : '']; }
+  quest(ch: number, goals: C.Goal[], pay: number, end: boolean) {
+    if (end) this.note({ m: T('Chapter complete: {0}!', T(C.STORY[ch].name)), h: `+${fmt(pay)}. ${T('Plus one of every gadget.')}`, k: 'quest', col: '' });
+    else this.note({ m: goals.length > 1 ? T('{0} missions complete!', goals.length) : T('Mission complete: {0}', this.goalText(goals[0])), h: `+${fmt(pay)}`, k: 'quest', col: '' });
+    this.last['q-t'] = ''; $('quest').classList.remove('done'); void $('quest').offsetWidth; $('quest').classList.add('done');
+  }
+  private vStory() {
+    const s = this.g.s, ch = chapterOf(s), c = C.STORY[ch], now = tracked(s)?.id;
+    const past = `<ol class="chaps" aria-label="${T('Chapters')}">${C.STORY.map((q, i) => `<li class="${i < ch ? 'ok' : i === ch ? 'now' : ''}">${i < ch ? '✓' : i + 1}</li>`).join('')}</ol>`;
+    if (!c) return `<section class="story">${past}<h2>${T('Every mission complete')}</h2><p>${T(C.STORY[ch - 1].end)}</p></section>`;
+    return `<section class="story">${past}<h2>${T('Chapter {0}: {1}', ch + 1, T(c.name))}</h2><p>${ch ? T(C.STORY[ch - 1].end) + ' ' : ''}${T(c.story)}</p><ul>${c.goals.map((g, i) => { const id = C.questId(ch, i), ok = s.quest.includes(id), [a, b, u] = this.prog(g); return `<li class="${ok ? 'ok' : ''}"><button data-a="pin" data-v="${id}" ${ok ? 'disabled' : ''} aria-pressed="${id === now}"><b>${this.goalText(g)}</b><span>${ok ? '✓' : `${fmt(a)}/${fmt(b)}${u}`}</span><div class="prog"><i style="width:${a / b * 100}%"></i></div>${id === now ? `<small>${T('Shown on screen')}</small>` : ''}</button></li>`; }).join('')}</ul><p class="gift">${T('Each mission pays {0} coins. Finish the chapter for {1} more and one of every gadget.', fmt(c.pay), fmt(c.pay * 2))}</p></section><h3 class="sub">${T('Jobs')}</h3>`;
+  }
+  private goalText(g: C.Goal) { return ({ sell: T('Earn {0} coins', fmt(g.n)), up: T('Buy {0} upgrades', g.n), station: T('Reach the station at {0} m', g.n * C.ZONE * C.M), fleet: T('Own {0} ships', g.n), mod: T('Own {0} modules', g.n), mark: T('Evolve a ship to Mark {0}', g.n > 2 ? 'III' : 'II'),  depth: T('Reach {0} m', g.n), relic: T('Find {0} relics', g.n), job: T('Finish {0} jobs', g.n), boss: T('Defeat the Nightmaw {0}×', g.n), alpha: T('Defeat {0} Alphas', g.n), kill: T('Defeat {0} creatures', g.n), fever: T('Trigger Fever {0} times', g.n), heart: T('Find the Heart of the Abyss') + (g.n > 1 ? ` ×${g.n}` : '') })[g.k]; }
   private goalBar(g: C.Goal) { const n = Math.min(g.n, goalNow(this.g.s, g)); return `<div class="goal"><span>${this.goalText(g)}</span><b>${fmt(n)}/${fmt(g.n)}</b><div class="prog"><i style="width:${n / g.n * 100}%"></i></div></div>`; }
   private canGet(q: C.Ship) { const s = this.g.s; return !s.ships[q.id] && met(s, q.need) && s.money >= q.cost; }
   private vShip() {
     const s = this.g.s, q = C.shipOf(this.pick), mk = s.ships[q.id], open = met(s, q.need), known = !!mk || open;
-    const fleet = `<div class="fleet">${C.SHIPS.map(k => { const kn = !!s.ships[k.id] || met(s, k.need); return `<button data-a="pick" data-v="${k.id}" aria-pressed="${k.id === q.id}" aria-label="${kn ? T(k.name) : T('Unknown ship')}"><img src="${I.hullIcon(k.id, s.lv, Math.max(1, s.ships[k.id]), !kn)}" alt="">${this.canGet(k) ? '<em>!</em>' : ''}${k.id === s.ship ? `<i>${T('In use')}</i>` : ''}</button>`; }).join('')}</div>`;
+    const fleet = `<div class="fleet">${C.SHIPS.map(k => { const kn = !!s.ships[k.id] || met(s, k.need); return `<button data-a="pick" data-v="${k.id}" aria-pressed="${k.id === q.id}" aria-label="${kn ? T(k.name) : T('Unknown ship')}"><img src="${I.hullIcon(k.id, this.look(), Math.max(1, s.ships[k.id]), !kn)}" alt="">${this.canGet(k) ? '<em>!</em>' : ''}${k.id === s.ship ? `<i>${T('In use')}</i>` : ''}</button>`; }).join('')}</div>`;
     if (!known) return `${fleet}<div class="berth"><h3>${T('Unknown ship')}</h3><p class="tease">${T(q.tease)}</p>${this.goalBar(q.need!)}<p>${q.cost ? T('Then {0} coins to bring it in.', fmt(q.cost)) : T('It joins you for free once you do this.')}</p></div>`;
     const m = Math.max(1, mk), pc = (n: number) => Math.round(n * (1 + (m - 1) * .1) * 100), st: [string, number][] = [[T('Drill'), pc(q.power)], [T('Speed'), Math.round(q.speed * (1 + (m - 1) * .05) * 100)], [T('Hull'), pc(q.hp)], [T('Cargo'), pc(q.cap)], [T('Oxygen'), pc(q.o2)]];
     const mark = (i: 0 | 1) => { const has = mk >= i + 2, next = mk === i + 1, deep = s.best >= C.MARK_DEPTH[i]; return `<li class="${has ? 'has' : ''}"><div><h3>Mark ${i ? 'III' : 'II'}</h3><p>${T(q.marks[i])} ${T('All stats +10%.')}</p></div>${has ? `<b class="max">${T('Done')}</b>` : !deep ? `<b class="max">${T('Reach {0} m', C.MARK_DEPTH[i])}</b>` : next && s.ship === q.id ? this.btn('mark', q.id, C.MARK_COST[i]) : `<b class="max">${short(C.MARK_COST[i])} ${coin}</b>`}</li>`; };
@@ -140,7 +155,7 @@ export class UI {
     return [I.depthIcon(), T('Reach a depth of {0} m', c.need)];
   }
   private vCon() {
-    return '<ul class="rows">' + this.g.s.contracts.map((c, i) => { const [ic, tx] = this.cText(c), d = c.have >= c.need; return `<li class="${d ? 'done' : ''}"><img class="ic" src="${ic}" alt=""><div><h3>${tx}</h3><div class="prog"><i style="width:${Math.min(100, c.have / c.need * 100)}%"></i></div><p>${T('{0} of {1}', Math.min(c.have, c.need), c.need)}${c.kind === 'depth' ? ' m' : ''}</p></div>${d ? `<button class="buy" data-a="claim" data-v="${i}">${T('Claim')} ${short(this.g.payOf(c))} ${coin}</button>` : `<b class="max">${short(this.g.payOf(c))} ${coin}</b>`}</li>`; }).join('') + `</ul><p class="lead">${T('A new job appears as soon as you claim a reward. Finished so far: {0}.', this.g.s.done)}</p>`;
+    return this.vStory() + '<ul class="rows">' + this.g.s.contracts.map((c, i) => { const [ic, tx] = this.cText(c), d = c.have >= c.need; return `<li class="${d ? 'done' : ''}"><img class="ic" src="${ic}" alt=""><div><h3>${tx}</h3><div class="prog"><i style="width:${Math.min(100, c.have / c.need * 100)}%"></i></div><p>${T('{0} of {1}', Math.min(c.have, c.need), c.need)}${c.kind === 'depth' ? ' m' : ''}</p></div>${d ? `<button class="buy" data-a="claim" data-v="${i}">${T('Claim')} ${short(this.g.payOf(c))} ${coin}</button>` : `<b class="max">${short(this.g.payOf(c))} ${coin}</b>`}</li>`; }).join('') + `</ul><p class="lead">${T('A new job appears as soon as you claim a reward. Finished so far: {0}.', this.g.s.done)}</p>`;
   }
   private vMap() {
     const s = this.g.s;
@@ -159,20 +174,30 @@ export class UI {
       const lr = (.9 + s.lv.lamp * .3) * u, cx = w * .42, cy = h * .5, gl = c.createRadialGradient(cx + u * .5, cy, 0, cx + u * .5, cy, lr * 1.6); gl.addColorStop(0, 'rgba(255,248,200,.5)'); gl.addColorStop(1, 'rgba(255,248,200,0)'); c.fillStyle = gl; c.fillRect(0, 0, w, h);
       const bx = Math.round(cx + u * .62); for (let y = -1; y < 3; y++) for (let x = 0; x * u + bx < w; x++) { if (y === 0 && x < 0) continue; const nm = 2; c.drawImage(previewTile(u, b, (x + y + 8) % 4 === 0 ? nm : 1, (x * 2 + y + 9) % 3, x === 0 ? 8 : 0), bx + x * u, Math.round(cy - u * .5 + y * u)); }
       for (let i = 0; i < 6; i++) { const q = (T * .5 + i / 6) % 1; c.strokeStyle = `rgba(230,255,255,${.7 * (1 - q)})`; c.lineWidth = d; c.beginPath(); c.arc(cx - u * .9 - q * u * 1.6, cy + Math.sin(i * 9) * u * .2 - q * u * .4, u * (.03 + (i % 3) * .025), 0, 7); c.stroke(); }
-      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); sub(c, s.lv, T, 1, false, .4 + Math.sin(T * .9) * .3, 0, s.ship, this.g.markNow); c.restore();
+      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); const e = this.show3(t); if (e) { c.scale(e.z, e.z); c.translate(0, 0); } sub(c, this.look(), T, e ? 0 : 1, false, .4 + Math.sin(T * .9) * .3 + (e ? e.spin : 0), 0, s.ship, this.g.markNow); c.restore();
+      if (e) this.party(c, cx, cy, u * 1.35, w, h, e.q);
       c.strokeStyle = ['#ffb36b', '#ffe08a', '#c2e6ff', '#d5ffff', '#ff9cf3', '#d6ff9a'][s.lv.drill]; c.lineWidth = u * .035; c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < 5 + s.lv.drill * 3; i++) { const a = Math.PI + (Math.random() - .5) * 2.4, r = u * (.1 + Math.random() * .4), x = bx, y = cy; c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.lineTo(x + Math.cos(a) * r * 1.4, y + Math.sin(a) * r * 1.4); } c.stroke();
     }; this.raf = requestAnimationFrame(f);
   }
   /** Panggung Hangar: kapal berputar pelan; yang masih misteri hanya tersingkap sepotong oleh sorot senter. */
   private mask = document.createElement('canvas');
   private berth(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
-    const s = this.g.s, q = C.shipOf(this.pick), known = !!s.ships[q.id] || met(s, q.need), cx = w / 2, cy = h * .53, z = h * .74, yaw = t * .7, look = known ? s.lv : { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 };
+    const s = this.g.s, q = C.shipOf(this.pick), known = !!s.ships[q.id] || met(s, q.need), cx = w / 2, cy = h * .53, z = h * .74, yaw = t * .7, look = known ? this.look() : { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 };
     const paint = (x: CanvasRenderingContext2D) => { x.save(); x.translate(cx, cy + Math.sin(t * 1.8) * h * .02); x.scale(z, z); sub(x, look, t, 0, false, yaw, 0, q.id, Math.max(1, s.ships[q.id]), q.id === 'lantern' ? .3 : 0); x.restore(); };
     c.setTransform(1, 0, 0, 1, 0, 0); const g = c.createRadialGradient(cx, cy, 0, cx, cy, w * .6); g.addColorStop(0, known ? '#2a9fae' : '#0c3947'); g.addColorStop(1, known ? '#0d5666' : '#041a22'); c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(0,20,30,.3)'; c.beginPath(); c.ellipse(cx, h * .94, z * .5, h * .05, 0, 0, 7); c.fill(); if (known) return paint(c);
+    c.fillStyle = 'rgba(0,20,30,.3)'; c.beginPath(); c.ellipse(cx, h * .94, z * .5, h * .05, 0, 0, 7); c.fill(); if (known) { const e = this.show3(t * 1000); if (e) { c.save(); c.translate(cx, cy); c.rotate(0); c.scale(e.z, e.z); c.translate(-cx, -cy); } paint(c); if (e) { c.restore(); this.party(c, cx, cy, z, w, h, e.q); } return; }
     const m = this.mask; if (m.width !== w || m.height !== h) { m.width = w; m.height = h; } const x = m.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); paint(x); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#020f14'; x.fillRect(0, 0, w, h); c.drawImage(m, 0, 0);
     const lx = cx + Math.sin(t * .8) * z * .62, ly = cy + Math.sin(t * 1.27) * h * .2, R = h * .25, b = c.createRadialGradient(lx, ly, 0, lx, ly, R * 1.25); b.addColorStop(0, 'rgba(255,244,190,.42)'); b.addColorStop(.75, 'rgba(255,244,190,.2)'); b.addColorStop(1, 'rgba(255,244,190,0)'); c.fillStyle = b; c.fillRect(0, 0, w, h);
     c.save(); c.beginPath(); c.arc(lx, ly, R, 0, 7); c.clip(); paint(c); c.restore();
+  }
+  /** Perayaan setelah membeli: kapal berputar memamerkan bagian barunya, dengan nama dan percikan. */
+  private fx: { t: number; name: string; col: string } | null = null;
+  private cheer(name: string, col = '#ffd23f') { this.fx = { t: performance.now(), name, col }; }
+  private show3(t: number) { if (!this.fx) return null; const q = (t - this.fx.t) / 1700; if (q >= 1) { this.fx = null; return null; } const k = Math.max(0, q), e = Math.min(1, k * 1.35); return { q: k, spin: (1 - (1 - e) ** 3) * Math.PI * 2, z: 1 + Math.sin(Math.min(1, k * 1.2) * Math.PI) * .22 }; }
+  private party(c: CanvasRenderingContext2D, cx: number, cy: number, z: number, w: number, h: number, q: number) {
+    const f = this.fx; if (!f) return; const o = Math.min(1, (1 - q) * 3); c.save(); c.globalAlpha = o * (1 - q); c.strokeStyle = f.col; c.lineWidth = z * .06 * (1 - q); c.beginPath(); c.arc(cx, cy, z * (.3 + q * 1.3), 0, 7); c.stroke();
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, d = z * (.35 + (1 - (1 - q) ** 2) * (.6 + (i % 5) * .16)), x = cx + Math.cos(a) * d * 1.3, y = cy + Math.sin(a) * d * .8, r = z * .05 * (1 - q) * (1 + i % 3 * .4); c.globalAlpha = o; c.fillStyle = i % 3 ? f.col : '#fff'; c.beginPath(); c.moveTo(x, y - r * 2); c.lineTo(x + r * .6, y); c.lineTo(x, y + r * 2); c.lineTo(x - r * .6, y); c.fill(); }
+    const px = Math.round(Math.min(h * .19, w * .075)); c.globalAlpha = o; c.font = `${px}px "Lilita One", sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = px * .28; c.strokeStyle = '#06222b'; c.fillStyle = '#fff'; const y = h - px * .45 - Math.min(1, q * 6) * px * .1; c.strokeText(f.name, w / 2, y); c.fillText(f.name, w / 2, y); c.restore();
   }
   station(b: number, r: Receipt, first: boolean) {
     this.open('station'); $('s-t').textContent = first ? T('Station online!') : T('Depth station');
@@ -209,19 +234,21 @@ export class UI {
   private save() { this.g.sync(); if (!store(this.g.s)) this.toast(T('Browser storage is blocked, so progress is not being saved.'), 'warn'); }
 
   private back: 'title' | 'dock' | 'play' = 'play';
-  act(a: string, v = '', el?: HTMLElement) {
+  act(a: string, v = '', el?: HTMLElement) { this.run(a, v, el); if (['up', 'get', 'mark', 'mod', 'claim'].includes(a) && this.g.quests()) { this.redraw(); this.save(); } }
+  private run(a: string, v: string, el?: HTMLElement) {
     const g = this.g, s = g.s; this.snd.unlock(); if (!['up', 'gad', 'get', 'use', 'mark', 'mod'].includes(a)) this.snd.click();
     if (a !== 'sea' && a !== 'wipe') this.confirm = '';
     switch (a) {
       case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', this.pc ? T('Click a spot to go there, or steer with WASD or the arrow keys.') : { stick: T('Drag anywhere to move.'), dpad: T('Use the arrows below to move.'), tap: T('Tap any spot and the sub drives there. Tap a creature to attack it.') }[s.set.mode]); this.tip('dig', T('Push your drill into a block to dig.')); this.tip('home', T('Return to the ship to sell treasure and refill oxygen.')); } break;
       case 'tab': this.tab = v as Tab; if (v === 'ship') this.pick = s.ship; this.drawDock(); $('d-body').scrollTop = 0; break;
-      case 'up': if (g.buy(v as C.UpKey)) { this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
+      case 'pin': s.pin = v; this.redraw(); this.save(); break;
+      case 'up': if (g.buy(v as C.UpKey)) { const u = C.UPGRADES.find(q => q.key === v)!; this.cheer(`${T(u.name)}: ${T(u.tiers[s.lv[u.key]])}`); this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
       case 'gad': if (g.buyGad(v as C.GadKey)) { this.snd.coin(); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; this.save(); } else this.poor(el); break;
       case 'pick': this.pick = v as C.ShipId; this.redraw(); break;
-      case 'get': if (g.getShip(v as C.ShipId)) { this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.toast(T('{0} joins your fleet!', T(C.shipOf(v as C.ShipId).name)), 'good'); this.save(); } else this.poor(el); break;
+      case 'get': if (g.getShip(v as C.ShipId)) { this.cheer(T(C.shipOf(v as C.ShipId).name)); this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.toast(T('{0} joins your fleet!', T(C.shipOf(v as C.ShipId).name)), 'good'); this.save(); } else this.poor(el); break;
       case 'use': if (g.setShip(v as C.ShipId)) { this.snd.upgrade(); this.redraw(true); this.save(); } break;
-      case 'mark': if (g.markUp()) { this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.save(); } else this.poor(el); break;
-      case 'mod': if (g.buyMod(v as C.ModId)) { this.snd.upgrade(); g.vibe([20, 30, 40]); this.redraw(); this.save(); } else this.poor(el); break;
+      case 'mark': if (g.markUp()) { this.cheer(`${T(C.shipOf(s.ship).name)} Mark ${g.markNow > 2 ? 'III' : 'II'}`); this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.save(); } else this.poor(el); break;
+      case 'mod': if (g.buyMod(v as C.ModId)) { const m = C.modOf(v as C.ModId); this.cheer(`${T(m.name)} ${'I'.repeat(s.mods[m.id]!)}`, m.col); this.snd.upgrade(); g.vibe([20, 30, 40]); this.redraw(); this.save(); } else this.poor(el); break;
       case 'fit': if (g.toggleMod(v as C.ModId)) { this.redraw(); this.save(); } else { this.snd.deny(); this.toast(T('All slots are taken. Remove a module first.'), 'warn'); } break;
       case 'claim': { const n = g.claim(+v); if (n) { this.snd.chest(); this.toast(T('Job reward: +{0} coins', fmt(n)), 'good'); this.drawDock(); this.save(); } break; }
       case 'rest': g.rest(v === 'night'); this.drawDock(); this.save(); if (v === 'night') this.snd.night(); else this.snd.chest(); break;

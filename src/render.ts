@@ -1,5 +1,5 @@
 import * as C from './config';
-import { Game } from './game';
+import { Game, met, tracked } from './game';
 import { T } from './i18n';
 import { hash } from './world';
 import * as S from './sprites';
@@ -15,7 +15,8 @@ export class Renderer {
   /** Titik layar (px CSS) ke koordinat petak dunia. */
   /** `ago` (ms): baca layar seperti saat pemain membidik, karena kamera sudah bergeser ketika jari akhirnya menyentuh. */
   toWorld(x: number, y: number, ago = 0): [number, number] {
-    const t = performance.now() - ago, v = ago ? this.views.find(q => q[0] >= t) : undefined, [ox, oy] = v ? [v[1], v[2]] : [this.ox, this.oy];
+    let ox = this.ox, oy = this.oy; const t = performance.now() - ago, i = ago ? this.views.findIndex(q => q[0] >= t) : -1;
+    if (i >= 0) { const b = this.views[i], a = this.views[Math.max(0, i - 1)], k = b[0] > a[0] ? Math.max(0, (t - a[0]) / (b[0] - a[0])) : 1; ox = a[1] + (b[1] - a[1]) * k; oy = a[2] + (b[2] - a[2]) * k; }
     return [(x * this.dpr - ox) / this.ts, (y * this.dpr - oy) / this.ts];
   }
   private views: [number, number, number][] = [];
@@ -134,16 +135,23 @@ export class Renderer {
     for (let i = 0; i < 6; i++) { const x = ((((i + hash(i, 6) * .7) * P / 6 + X(0) + mid + Math.sin(t * .22 + i * 2) * ts) % P) + P) % P - ts * 4.5, w = ts * (.7 + hash(i, 7) * 1.5), q = vh / 2; x2.globalAlpha = .55 + .45 * Math.sin(t * .6 + i * 1.9); x2.beginPath(); x2.moveTo(x - (q - y0) * .3 - w * .4, y0); x2.lineTo(x - (q - y0) * .3 + w * .4, y0); x2.lineTo(x + q * .3 + w, vh); x2.lineTo(x + q * .3 - w, vh); x2.fill(); }
     x2.globalAlpha = 1; const sy = Math.floor(y0 * k); if (l.height <= sy) return; c.globalCompositeOperation = 'lighter'; c.drawImage(l, 0, sy, l.width, l.height - sy, 0, sy / k, l.width / k, (l.height - sy) / k); c.globalCompositeOperation = 'source-over';
   }
+  private step = -1; private pulse = 0;
   /** Garis tiap 50 m dan pengukur tipis di tepi kanan: posisi kapal antara permukaan dan dasar palung. */
   private gauge(Y: (n: number) => number) {
     const { c, vw, vh, dpr, ts, g } = this, p = g.p, port = vh > vw; if (g.mode !== 'play' && g.mode !== 'rise') return;
     const lab = (s: string, x: number, y: number, al: CanvasTextAlign) => { c.font = `800 ${12 * dpr}px "Nunito Variable", sans-serif`; c.textAlign = al; c.lineJoin = 'round'; c.lineWidth = 3 * dpr; c.strokeStyle = 'rgba(6,34,43,.8)'; c.fillStyle = '#dff6f2'; c.strokeText(s, x, y); c.fillText(s, x, y); };
-    const min = (port ? 225 : 150) * dpr, y1 = vh * (port ? (g.input.mode === 'dpad' ? .6 : .8) : .92), y0 = port ? vh * .36 : vh * .46, x = vw - 11 * dpr, at = (d: number) => y0 + (y1 - y0) * Math.max(0, Math.min(1, d / (C.ZONES * C.ZONE)));
+    const min = (port ? 225 : 150) * dpr, y1 = vh * (port ? (g.input.mode === 'dpad' ? .6 : .8) : .92), y0 = port ? Math.max(vh * .36, 268 * dpr) : vh * .46, big = vw / dpr > 1000 ? 1.35 : 1, x = vw - 11 * dpr, at = (d: number) => y0 + (y1 - y0) * Math.max(0, Math.min(1, d / (C.ZONES * C.ZONE)));
     for (let d = 0; d < C.ZONES * C.ZONE; d += 25) { const sy = Y(OFF + d); if (sy < min || sy > vh) continue; c.globalAlpha = .75; c.strokeStyle = 'rgba(223,246,242,.4)'; c.lineWidth = 1.5 * dpr; c.setLineDash([ts * .22, ts * .3]); c.beginPath(); c.moveTo(52 * dpr, sy); c.lineTo(vw - 26 * dpr, sy); c.stroke(); c.setLineDash([]); lab(`${d * C.M} m`, 8 * dpr, sy + 4 * dpr, 'left'); }
-    c.globalAlpha = .85; c.lineCap = 'round'; c.strokeStyle = 'rgba(6,34,43,.8)'; c.lineWidth = 9 * dpr; c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y1); c.stroke(); c.lineCap = 'butt'; c.lineWidth = 5 * dpr;
-    for (let b = 0; b < C.ZONES; b++) { c.strokeStyle = C.BIOMES[b].accent; c.globalAlpha = p.y >= OFF + b * C.ZONE - 6 && p.y < OFF + (b + 1) * C.ZONE ? 1 : .4; c.beginPath(); c.moveTo(x, at(b * C.ZONE) + dpr); c.lineTo(x, at((b + 1) * C.ZONE) - dpr); c.stroke(); }
-    c.globalAlpha = 1; c.fillStyle = '#ffd23f'; if (g.s.best > 0) c.fillRect(x - 5 * dpr, at(g.s.best / C.M) - dpr, 10 * dpr, 2 * dpr); // rekor terdalam
-    const py = at(p.y - OFF); c.fillStyle = '#fff'; c.strokeStyle = '#06222b'; c.lineWidth = 2 * dpr; c.beginPath(); c.moveTo(x - 5 * dpr, py); c.lineTo(x - 14 * dpr, py - 6 * dpr); c.lineTo(x - 14 * dpr, py + 6 * dpr); c.closePath(); c.stroke(); c.fill();
+    c.globalAlpha = .85; c.lineCap = 'round'; c.strokeStyle = 'rgba(6,34,43,.8)'; c.lineWidth = 14 * dpr; c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y1); c.stroke(); c.lineCap = 'butt'; c.lineWidth = 9 * dpr;
+    for (let b = 0; b < C.ZONES; b++) { c.strokeStyle = C.BIOMES[b].accent; c.globalAlpha = p.y >= OFF + b * C.ZONE - 6 && p.y < OFF + (b + 1) * C.ZONE ? 1 : .5; c.beginPath(); c.moveTo(x, at(b * C.ZONE) + dpr); c.lineTo(x, at((b + 1) * C.ZONE) - dpr); c.stroke(); }
+    c.globalAlpha = 1; c.fillStyle = '#ffd23f'; if (g.s.best > 0) c.fillRect(x - 7 * dpr, at(g.s.best / C.M) - 1.5 * dpr, 14 * dpr, 3 * dpr); // rekor terdalam
+    for (const b of g.s.stations) { c.fillStyle = '#06222b'; c.beginPath(); c.arc(x, at(b * C.ZONE), 5 * dpr, 0, TAU); c.fill(); c.fillStyle = '#5cffc4'; c.beginPath(); c.arc(x, at(b * C.ZONE), 3 * dpr, 0, TAU); c.fill(); }
+    const tq = tracked(g.s)?.g, td = tq?.k === 'depth' ? tq.n / C.M : tq?.k === 'station' ? tq.n * C.ZONE : tq?.k === 'heart' ? C.ZONES * C.ZONE : 0;
+    if (td && !met(g.s, tq)) { const fy = at(td); c.strokeStyle = '#fff'; c.lineWidth = 2 * dpr; c.beginPath(); c.moveTo(x, fy); c.lineTo(x - 17 * dpr, fy); c.lineTo(x - 17 * dpr, fy - 13 * dpr); c.stroke(); c.fillStyle = '#ff5a4e'; c.beginPath(); c.moveTo(x - 17 * dpr, fy - 14 * dpr); c.lineTo(x - 28 * dpr, fy - 10 * dpr); c.lineTo(x - 17 * dpr, fy - 6 * dpr); c.fill(); }
+    // Label kedalaman menempel di pengukur: membesar tiap 50 m, emas saat memecahkan rekor
+    const m = p.y < OFF - .5 ? 0 : C.depthM(Math.round(p.y)), step = Math.floor(m / 50); if (step !== this.step) { if (this.step >= 0) this.pulse = 1; this.step = step; } this.pulse = Math.max(0, this.pulse - .022);
+    const py = at(p.y - OFF), rec = m > 20 && m >= g.s.best, z = 1 + Math.sin(Math.min(1, this.pulse) * Math.PI) * .45, txt = `${m} m`; c.save(); c.translate(x - 9 * dpr, py); c.scale(z * dpr * big, z * dpr * big); c.font = '900 16px "Nunito Variable", sans-serif'; const wd = c.measureText(txt).width + 16;
+    c.fillStyle = rec || this.pulse > 0 ? '#ffd23f' : '#fff'; c.strokeStyle = '#06222b'; c.lineWidth = 3; c.lineJoin = 'round'; c.beginPath(); c.moveTo(0, 0); c.lineTo(-8, -7); c.lineTo(-8, -13); c.lineTo(-8 - wd, -13); c.lineTo(-8 - wd, 13); c.lineTo(-8, 13); c.lineTo(-8, 7); c.closePath(); c.stroke(); c.fill(); c.fillStyle = '#06303b'; c.textAlign = 'center'; c.fillText(txt, -8 - wd / 2, 5.5); c.restore();
   }
   private backdrop(X: (n: number) => number, Y: (n: number) => number, y0: number, y1: number) {
     const { c, vw, vh, ts } = this, t = this.g.t;
@@ -218,7 +226,7 @@ export class Renderer {
     const f = n % 2 ? -1 : 1, x = W / 2 + f * (q - .5) * (W + 8), z = ts * 2.1; c.save(); c.globalAlpha = .5 * Math.min(1, Math.sin(q * Math.PI) * 3); c.translate(X(x), Y(3.7 + Math.sin(g.t * .9) * .15)); c.scale(f, 1); c.drawImage(k, -z / 2, -z / 2, z, z); c.restore();
   }
   private player(X: (n: number) => number, Y: (n: number) => number, dt: number) {
-    const { c, ts, g } = this, p = g.p, look = g.s.lv;
+    const { c, ts, g } = this, p = g.p, look = S.lookOf(g.s.lv, g.s.on.map(id => ({ col: C.modOf(id).col, r: g.s.mods[id] ?? 1 })));
     // Belok 3D: hidung kapal berayun lewat depan layar saat berbalik kiri/kanan, menukik saat naik/turun
     const want = p.dir === 0 ? -Math.PI / 2 : p.dir === 2 ? Math.PI / 2 : 0, yw = p.flip > 0 ? S.YAW : Math.PI - S.YAW; this.ang += (want - this.ang) * (1 - Math.exp(-dt * 14)); this.yaw += (yw - this.yaw) * (1 - Math.exp(-dt * 10));
     const bob = p.push ? 0 : Math.sin(g.t * 2.6) * .035; c.save(); c.translate(X(p.x + .5), Y(p.y + .5 + bob)); c.scale(ts, ts);

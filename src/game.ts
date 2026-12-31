@@ -23,7 +23,7 @@ export interface Receipt { rows: { ore: number; n: number; sum: number }[]; tota
 export interface Hooks {
   toast(msg: string, kind?: 'info' | 'warn' | 'good'): void;
   tip(id: string, msg: string): void;
-  dock(r: Receipt, up: boolean): void; station(b: number, r: Receipt, first: boolean): void;
+  quest(ch: number, goals: C.Goal[], pay: number, end: boolean): void; dock(r: Receipt, up: boolean): void; station(b: number, r: Receipt, first: boolean): void;
   relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; sky(title: string, hint: string, col: string): void; save(): void;
 }
 
@@ -31,7 +31,12 @@ export const has = (s: Save, k: C.BonusKey) => s.relics.reduce((a, id) => a + (C
 export const sets = (s: Save) => [0, 1, 2, 3, 4].filter(b => [0, 1, 2].every(i => s.relics.includes(b * 3 + i))).length;
 /** Nilai modul bila terpasang, 0 bila tidak. */
 export const mod = (s: Save, id: C.ModId) => s.on.includes(id) ? C.modOf(id).v[(s.mods[id] ?? 1) - 1] : 0;
-export const goalNow = (s: Save, g: C.Goal) => g.k === 'depth' ? s.best : g.k === 'relic' ? s.relics.length : g.k === 'job' ? s.done : g.k === 'heart' ? s.tier + (s.won ? 1 : 0) : s.stat[g.k];
+export const goalNow = (s: Save, g: C.Goal) => g.k === 'depth' ? s.best : g.k === 'relic' ? s.relics.length : g.k === 'job' ? s.done : g.k === 'heart' ? s.tier + (s.won ? 1 : 0) : g.k === 'sell' ? s.earned : g.k === 'up' ? Object.values(s.lv).reduce((a, b) => a + b, 0)
+  : g.k === 'station' ? Math.max(0, ...s.stations) : g.k === 'fleet' ? Object.values(s.ships).filter(Boolean).length : g.k === 'mod' ? Object.keys(s.mods).length : g.k === 'mark' ? Math.max(...Object.values(s.ships)) : s.stat[g.k];
+/** Bab yang sedang berjalan (sama dengan jumlah bab bila semuanya tamat). */
+export const chapterOf = (s: Save) => { const i = C.STORY.findIndex((c, ch) => c.goals.some((_, k) => !s.quest.includes(C.questId(ch, k)))); return i < 0 ? C.STORY.length : i; };
+/** Misi yang dilacak di layar: pilihan pemain, atau misi pertama yang belum selesai. */
+export const tracked = (s: Save) => { const ch = chapterOf(s), c = C.STORY[ch]; if (!c) return null; const open = c.goals.map((g, i) => ({ g, id: C.questId(ch, i) })).filter(q => !s.quest.includes(q.id)); return open.find(q => q.id === s.pin) ?? open[0]; };
 export const met = (s: Save, g?: C.Goal) => !g || goalNow(s, g) >= g.n;
 export const slotsOf = (s: Save) => 2 + C.SLOT_AT.filter(g => met(s, g)).length;
 export function statsOf(s: Save): Stats {
@@ -145,9 +150,18 @@ export class Game {
   }
   /** Mengumumkan kapal, modul, dan slot yang baru terbuka. */
   private goals() {
-    const s = this.s;
+    const s = this.s; if (this.quests()) return;
     for (const q of C.SHIPS) if (!s.seen.includes(q.id) && met(s, q.need)) { s.seen.push(q.id); this.hk.sky(q.name, 'A new ship is waiting in the Hangar.', q.col); this.snd.relic(); return; }
     for (const m of C.MODS) if (!s.seen.includes(m.id) && met(s, m.need)) { s.seen.push(m.id); this.hk.toast(T('New in the Lab: {0}', T(m.name)), 'good'); this.snd.upgrade(); return; }
+  }
+  /** Membayar misi yang baru tercapai. Yang selesai bersamaan digabung menjadi satu kabar. */
+  quests() {
+    const s = this.s, ch = chapterOf(s), c = C.STORY[ch]; if (!c) return 0;
+    const ok = c.goals.map((g, i) => [g, C.questId(ch, i)] as const).filter(([g, id]) => !s.quest.includes(id) && met(s, g)); if (!ok.length) return 0;
+    let pay = c.pay * ok.length; for (const [, id] of ok) s.quest.push(id); const end = chapterOf(s) !== ch;
+    if (end) { pay += c.pay * 2; for (const g of C.GADGETS) s.gad[g.key] = Math.min(C.GAD_MAX, s.gad[g.key] + 1); }
+    this.money(pay); this.hk.quest(ch, ok.map(q => q[0]), pay, end); if (end) { this.snd.relic(); this.ring(this.p.x, this.p.y, '#ffd23f', 5); this.vibe([40, 40, 40, 40, 160]); } else this.snd.chest();
+    return pay;
   }
   getShip(id: C.ShipId) {
     const q = C.shipOf(id), s = this.s; if (s.ships[id] || !met(s, q.need) || s.money < q.cost) return false;
@@ -335,7 +349,7 @@ export class Game {
   /** `up`: baru saja muncul dari dalam air, jadi beri waktu melihat permukaan sebelum panel dibuka. */
   dock(up = false) {
     this.clear(); this.place(DOCKX, 0); this.p.flip = 1; this.p.dir = 1; this.refill(); this.lastBiome = -1;
-    const r = this.sell(); this.mode = 'panel'; this.input.reset(); this.sync(); if (up) this.splash(); this.hk.dock(r, up);
+    const r = this.sell(); this.mode = 'panel'; this.input.reset(); while (this.quests()); this.sync(); if (up) this.splash(); this.hk.dock(r, up);
   }
   private splash() { this.snd.splash(); for (let i = 0; i < 26; i++) this.part({ x: this.p.x + rnd(.6, -.6), y: this.p.y + .1, vx: rnd(3, -3), vy: rnd(-1.5, -5), kind: 'bub', s: rnd(.17, .05), life: rnd(1, .5) }); this.ring(this.p.x, this.p.y, '#eafffb', 2.2); }
   leave() { // dari dermaga kembali ke laut
@@ -473,6 +487,7 @@ export class Game {
     const m = C.depthM(p.cy);
     if (p.cy >= OFF && m > s.best) { s.best = m; this.event('depth', m); }
     if (p.cy >= OFF) { const b = this.zone; if (b !== this.lastBiome) { this.lastBiome = b; this.hk.biome(b); } }
+    if (p.cy >= OFF + 9) this.hk.tip('gauge', T('The bar on the right shows how deep you are. The red flag marks your mission.'));
     if (w.current(p.cx, p.cy)) this.hk.tip('cur', T('Strong current! Ride it for speed, or slip out above or below.'));
   }
   private popBubble(x: number, y: number) {
