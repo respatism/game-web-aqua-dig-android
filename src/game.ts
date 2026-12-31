@@ -4,6 +4,7 @@ import { Save, Contract } from './save';
 import { Sound } from './audio';
 import { Input } from './input';
 import { T } from './i18n';
+import { plan } from './nav';
 
 const { W, H, OFF, DOCKX, DX, DY } = C;
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
@@ -85,6 +86,80 @@ export class Game {
   get load() { return this.s.cargo.reduce((a, b) => a + b, 0); }
   get zone() { return C.biomeAt(this.p.cy); }
   get grade() { return C.GRADE[this.zone] * (1 + this.s.tier * .3); }
+
+  // ---------- Autopilot (mode tap) ----------
+  goal: { x: number; y: number; c?: Creature } | null = null; path: number[] = []; waiting = false;
+  private want = -1; private halted = false; private calm = new Set<Creature>(); private warned = { air: false, full: false, deep: false };
+
+  /** Menuju titik dunia. Tap baru berarti pemain sudah melihat bahaya di sekitar, jadi makhluk yang sudah dekat tidak menghentikan kapal lagi. */
+  goTo(wx: number, wy: number, fresh: boolean) {
+    if (this.mode !== 'play') return;
+    const p = this.p; let x = Math.max(0, Math.min(W - 1, Math.floor(wx))), y = Math.max(0, Math.min(H - 1, Math.floor(wy)));
+    if (fresh) {
+      this.halted = false; this.calm = new Set(this.creatures.filter(c => Math.hypot(c.x - p.x, c.y - p.y) < 5));
+      const c = this.creatures.find(c => Math.hypot(c.x + .5 - wx, c.y + .5 - wy) < (c.d === C.BOSS ? 1.1 : .8)); if (c) { this.goal = { x: Math.round(c.x), y: Math.round(c.y), c }; this.replan(); return; }
+    } else if (this.halted || this.goal?.c || (this.goal && this.goal.x === x && this.goal.y === y)) return;
+    if (wy < .6 && Math.abs(x - DOCKX) <= 3) { x = DOCKX; y = 0; } // tap kapal induk = pulang
+    if (x === p.cx && y === p.cy) { this.goal = null; this.path = []; return; }
+    this.goal = { x, y }; const t = this.w.get(x, y);
+    if (!this.replan()) { // tak terjangkau: pergi ke petak terdekat yang bisa dicapai
+      const k = this.path[this.path.length - 1], req = C.HARD_REQ[C.biomeAt(y)];
+      if (fresh) this.text(x, y, t === C.HARD && this.s.lv.drill < req ? T('Needs {0} drill', T(C.UPGRADES[0].tiers[req])) : T('No way through'), '#ffd3cc');
+      this.goal = k === undefined ? null : { x: k % W, y: (k / W) | 0 };
+    }
+  }
+  private replan() { const g = this.goal!, r = plan(this.p.cx, this.p.cy, g.x, g.y, this.enterCost); this.path = r.path; return r.found; }
+  /** Perkiraan detik untuk masuk ke satu petak, ditambah hukuman untuk yang berbahaya. */
+  private enterCost = (x: number, y: number, dir: number) => {
+    const w = this.w, t = w.get(x, y), lv = this.s.lv, g = this.goal, end = !!g && g.x === x && g.y === y, cu = w.current(x, y); let s = 1 / this.st.speed;
+    if (t === C.BEDROCK || (t === C.HARD && lv.drill < C.HARD_REQ[C.biomeAt(y)]) || ((t === C.MINE || t === C.HEART) && !end)) return Infinity;
+    if (cu && (dir === 1 || dir === 3) && (dir === 1 ? 1 : -1) !== cu && lv.engine < 2) s *= 2.6;
+    if (C.isSolid(t)) s += this.hardness(t, y) / this.st.power + .04;
+    if (t === C.MAGMA && lv.drill < 4) s += 6;
+    if (!end && (t === C.STATION || (y === 0 && Math.abs(x - DOCKX) <= 2))) s += 8; // jangan mampir tanpa diminta
+    if (w.get(x, y - 1) === C.BOULDER) s += 1.2;
+    if (this.bombs.some(b => Math.hypot(b.x - x, b.y - y) < b.r)) s += 3;
+    return s;
+  };
+  halt(why = '') { if (!this.goal) return; this.goal = null; this.path = []; this.halted = true; if (why) { this.text(this.p.x, this.p.y - .7, why, '#ffd3cc', true); this.snd.deny(); this.vibe(35); } }
+  private clearLine(x: number, y: number) { const p = this.p, n = Math.ceil(Math.hypot(x - p.x, y - p.y) * 2); for (let i = 1; i < n; i++) if (this.w.solid(Math.round(p.x + (x - p.x) * i / n), Math.round(p.y + (y - p.y) * i / n))) return false; return true; }
+  /** Alasan untuk berhenti total di tengah jalan. */
+  private watch() {
+    const g = this.goal, p = this.p, st = this.st, q = this.warned; if (!g) return;
+    const up = g.y < p.cy, low = p.o2 < st.o2 * .25, full = this.load >= st.cap, deep = p.cy - OFF >= st.safe;
+    const news = { air: low && !q.air && !up, full: full && !q.full && !up, deep: deep && !q.deep && !up }; if (!low) q.air = false; if (!full) q.full = false; if (!deep) q.deep = false;
+    const foe = this.creatures.find(c => c !== g.c && !this.calm.has(c) && Math.hypot(c.x - p.x, c.y - p.y) < (c.d === C.BOSS ? 5.5 : 3.4) && this.clearLine(c.x, c.y));
+    if (foe) { this.calm.add(foe); this.halt(T('Enemy!')); this.hk.tip('auto', T('Autopilot stopped. Tap again to push on, or tap the creature to attack.')); }
+    else if (news.air) { q.air = true; this.halt(T('Low air!')); } else if (news.deep) { q.deep = true; this.halt(T('Too deep!')); } else if (news.full) { q.full = true; this.halt(T('Cargo full!')); }
+  }
+  /** Bahaya sesaat di petak berikutnya: tunggu sampai lewat. */
+  private risky(x: number, y: number) {
+    const p = this.p, w = this.w;
+    if (this.falls.some(f => f.x === x && f.x !== p.cx && f.y < y + .5 && y - f.y < 7)) return true;
+    if (this.bombs.some(b => Math.hypot(b.x - x, b.y - y) < b.r + .3 && Math.hypot(b.x - p.cx, b.y - p.cy) >= b.r)) return true;
+    for (let i = 1; i <= 4; i++) { const t = w.get(x, y + i); if (t === C.VENT) return x !== p.cx && w.get(x, y) !== C.VENT && this.ventPhase(x, y + i) > 0 && this.ventReach(x, y + i) >= i; if (C.isSolid(t)) break; }
+    return false;
+  }
+  /** Arah kemudi saat ini: tombol/joystick selalu menang atas autopilot. */
+  private steer() {
+    const p = this.p, m = this.input.dir; this.waiting = false;
+    if (m >= 0) { this.goal = null; this.path = []; return m; }
+    const g = this.goal; if (!g) return -1;
+    if (p.moving) { const d = this.dirOf(p.cx - p.ox, p.cy - p.oy); return this.path.length && this.path[0] === p.oy * W + p.ox ? OPP[d] : d; }
+    if (g.c) {
+      if (!this.creatures.includes(g.c)) { this.goal = null; this.path = []; return -1; }
+      const dx = g.c.x - p.cx, dy = g.c.y - p.cy; g.x = Math.round(g.c.x); g.y = Math.max(1, Math.round(g.c.y));
+      if (Math.hypot(dx, dy) < 1.3) return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    } else if (p.cx === g.x && p.cy === g.y) { this.goal = null; this.path = []; return -1; }
+    if (this.path[0] === p.cy * W + p.cx) this.path.shift();
+    const k = this.path[0], near = k !== undefined && Math.abs(k % W - p.cx) + Math.abs(((k / W) | 0) - p.cy) === 1;
+    // Rute dihitung ulang tiap tiba di petak, karena batu, rumput laut, dan bom mengubah peta
+    if (!near || this.stale) { this.stale = false; if (!this.replan() && !g.c && !this.path.length) { this.goal = null; return -1; } }
+    const n = this.path[0]; if (n === undefined) { if (!g.c) this.goal = null; return -1; }
+    const x = n % W, y = (n / W) | 0; if (this.risky(x, y)) { this.waiting = true; return -1; }
+    return this.dirOf(x - p.cx, y - p.cy);
+  }
+  private stale = false;
 
   // ---------- Siang, malam, musim ----------
   /** Menyesuaikan dunia dengan musim: es hanya di musim dingin, rumput laut hanya di musim semi. */
@@ -224,7 +299,7 @@ export class Game {
     this.t += dt; this.shake = Math.max(0, this.shake - dt * 2.4); this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);
     this.updateFx(dt);
     if (this.mode === 'rise') return this.updateRise(dt);
-    if (this.mode !== 'play') { this.snd.drill(false, 0, 0); return; }
+    if (this.mode !== 'play') { this.goal = null; this.path = []; this.snd.drill(false, 0, 0); return; }
     const p = this.p;
     p.inv = Math.max(0, p.inv - dt); p.shield = Math.max(0, p.shield - dt); p.sonar = Math.max(0, p.sonar - dt);
     p.drilling = Math.max(0, p.drilling - dt * 6); p.push = false;
@@ -248,8 +323,9 @@ export class Game {
 
   private move(dt: number) {
     const p = this.p; let left = dt;
+    this.watch();
     for (let guard = 0; guard < 4 && left > 1e-5; guard++) {
-      const d = this.input.dir;
+      const d = this.want = this.steer();
       if (p.moving) {
         const md = this.dirOf(p.cx - p.ox, p.cy - p.oy);
         if (d === OPP[md] && !this.w.solid(p.ox, p.oy)) { [p.cx, p.ox] = [p.ox, p.cx];[p.cy, p.oy] = [p.oy, p.cy]; p.k = 1 - p.k; this.face(d); }
@@ -281,7 +357,7 @@ export class Game {
   private go(x: number, y: number) { const p = this.p; p.ox = p.cx; p.oy = p.cy; p.cx = x; p.cy = y; p.k = 0; p.moving = true; }
 
   private arrive() {
-    const p = this.p, s = this.s, w = this.w; this.input.arrived();
+    const p = this.p, s = this.s, w = this.w; this.input.arrived(); this.stale = true;
     if (p.cy === 0 && Math.abs(p.cx - DOCKX) <= 2) return this.dock();
     const t = w.get(p.cx, p.cy);
     if (t === C.BUBBLE) this.popBubble(p.cx, p.cy);
@@ -354,7 +430,7 @@ export class Game {
       const b = C.biomeAt(y), left = [0, 1, 2].map(i => b * 3 + i).filter(i => !this.s.relics.includes(i));
       if (left.length) { const id = pick(left); this.s.relics.push(id); this.restat(); this.snd.relic(); this.chain(20); this.ring(x, y, '#fff6c8', 3); this.vibe([40, 40, 80]); this.hk.relic(id); this.hk.save(); }
       else { this.money(500 * (b + 1)); this.snd.chest(); }
-    } else if (t === C.MINE) { this.bombs.push({ x, y, t: mine ? .75 : .15, max: .75, r: 2.1, mine: true }); this.snd.low(); this.hk.tip('mine', T('Live mine! Back off before it blows.')); }
+    } else if (t === C.MINE) { if (mine) this.halt(T('Live mine!')); this.bombs.push({ x, y, t: mine ? .75 : .15, max: .75, r: 2.1, mine: true }); this.snd.low(); this.hk.tip('mine', T('Live mine! Back off before it blows.')); }
     else if (t === C.MAGMA && mine) { if (this.s.lv.drill < 4) { this.hurt(8, T('Magma burned through your hull'), this.heat()); this.hk.tip('mag', T('Magma burns your hull. A Plasma drill keeps you safe.')); } }
     else if (t === C.HEART) { this.s.won = true; this.money(60000 * (1 + this.s.tier * .5)); this.snd.relic(); this.shake = 1; this.ring(x, y, '#b8ffcf', 6); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.win(); }
   }
@@ -505,7 +581,7 @@ export class Game {
     this.text(c.x, c.y - .4, `+${coin}`, '#ffe45c'); this.chips(c.x, c.y, '#ffb3a8', 10, 4); this.snd.coin(); this.event('kill', 1); this.chain(9);
   }
   private updateCreatures(dt: number) {
-    const p = this.p, dir = this.input.dir;
+    const p = this.p, dir = this.want;
     for (const c of [...this.creatures]) {
       c.t += dt; c.hit = Math.max(0, c.hit - dt); c.wait -= dt;
       const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
@@ -524,6 +600,7 @@ export class Game {
         if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
         if (c.d.key === 'squid' && p.inv <= 0 && p.shield <= 0) { this.ink = 5; this.hk.tip('ink', T('Ink! Your lamp is smothered for a few seconds.')); }
         this.hurt(c.d.dmg * (c.alpha ? 1.3 : 1), T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;
+        if (c !== this.goal?.c && !this.calm.has(c)) { this.calm.add(c); this.halt(T('Enemy!')); }
         this.hk.tip('mob', T('Point your drill at creatures to fight back!'));
         this.bounce(c, dx > 0 ? 3 : 1); if (c.hp <= 0) this.kill(c);
       }

@@ -11,6 +11,10 @@ export class Renderer {
   private ores: HTMLCanvasElement[] = [];
   constructor(private cv: HTMLCanvasElement, private g: Game) { this.c = cv.getContext('2d', { alpha: false })!; }
 
+  private ox = 0; private oy = 0;
+  /** Titik layar (px CSS) ke koordinat petak dunia. */
+  toWorld(x: number, y: number) { return [(x * this.dpr - this.ox) / this.ts, (y * this.dpr - this.oy) / this.ts]; }
+
   resize() {
     const w = innerWidth, h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr);
     this.vw = this.cv.width = Math.max(1, Math.round(w * this.dpr)); this.vh = this.cv.height = Math.max(1, Math.round(h * this.dpr));
@@ -29,7 +33,7 @@ export class Renderer {
     const half = vw / ts / 2; let cx = W <= half * 2 ? W / 2 : Math.max(half - .5, Math.min(W - half + .5, this.camX)); this.camX = W <= half * 2 ? this.camX : cx;
     const sh = g.shake * ts * .22, ox = Math.round(ax * vw - cx * ts + (Math.random() - .5) * sh), oy = Math.round(-this.camY * ts + (Math.random() - .5) * sh);
     const X = (x: number) => ox + x * ts, Y = (y: number) => oy + y * ts;
-    g.input.sx = X(p.x + .5) / this.dpr; g.input.sy = Y(p.y + .5) / this.dpr; g.input.tile = ts / this.dpr;
+    this.ox = ox; this.oy = oy;
     const y0 = Math.floor(-oy / ts), y1 = Math.ceil((vh - oy) / ts), x0 = Math.floor(-ox / ts), x1 = Math.ceil((vw - ox) / ts);
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = true;
 
@@ -213,6 +217,12 @@ export class Renderer {
       if (v >= C.ORE) c.drawImage(this.ores[v - C.ORE], X(x) + ts * .18, Y(y) + ts * .18, ts * .64, ts * .64); else { c.save(); c.translate(X(x) + ts * .15, Y(y) + ts * .15); c.scale(ts * .7, ts * .7); S.special(c, v, C.biomeAt(y), g.t, x, y); c.restore(); } c.globalAlpha = 1;
     }
     for (const q of g.texts) { c.globalAlpha = Math.min(1, q.t * 2); c.font = `${Math.round(ts * (q.big ? .42 : .3))}px "Lilita One", sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = ts * .09; c.strokeStyle = '#06222b'; c.fillStyle = q.col; const x = Math.max(ts, Math.min(vw - ts, X(q.x + .5))), y = Y(q.y + .5); c.strokeText(q.s, x, y); c.fillText(q.s, x, y); c.globalAlpha = 1; }
+    if (g.mode === 'play' && g.goal) { // jalur titik-titik dan penanda tujuan mode tap
+      const o = g.goal, col = o.c ? '#ff7d7d' : g.waiting ? '#ffb35c' : '#ffe45c', q = 1 + Math.sin(g.t * 6) * .08; c.fillStyle = col;
+      for (let i = 0; i < g.path.length - 1; i++) { const k = g.path[i], f = (g.t * 3 - i * .5) % 1; c.globalAlpha = .45 + .4 * (f < 0 ? f + 1 : f); c.beginPath(); c.arc(X(k % W + .5), Y(((k / W) | 0) + .5), ts * .075, 0, TAU); c.fill(); } c.globalAlpha = 1;
+      const gx = X((o.c ? o.c.x : o.x) + .5), gy = Y((o.c ? o.c.y : o.y) + .5), r = ts * .46 * q; c.lineCap = 'round';
+      for (const [lw, k] of [[.17, '#06222b'], [.085, col]] as [number, string][]) { c.lineWidth = ts * lw; c.strokeStyle = k; for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + g.t * .8; c.beginPath(); c.arc(gx, gy, r, a, a + .95); c.stroke(); } }
+    }
     if (g.mode === 'play' && p.cy > OFF) {
       // Penunjuk arah: stasiun berikutnya, relik terdekat (sonar), jantung palung
       const ptr = (x: number, y: number, col: string, label: string) => {
