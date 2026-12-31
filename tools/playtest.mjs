@@ -45,6 +45,18 @@ const T = {
     const code = await p.evaluate(() => { palung.ui.act('pause'); palung.ui.act('copy'); return document.getElementById('code').value; }); const q = await open(); await q.evaluate(c => { palung.ui.act('pause'); document.getElementById('code').value = c; palung.ui.act('load'); }, code); ok(await q.evaluate(() => palung.game.s.lv.drill) === 2, 'kode simpanan pindah ke perangkat lain');
     const z = await b.newContext(), w = await z.newPage(); w.on('pageerror', e => ok(false, 'simpanan rusak: ' + e.message)); await w.addInitScript(() => localStorage.setItem('palung-save-v1', '{"v":1,"money":"x","lv":7,"grid":5,"cargo":null}')); await w.goto(BASE + '/?debug'); await w.click('#t-play'); ok(await w.evaluate(() => palung.game.mode === 'play' && palung.game.s.money === 0), 'simpanan rusak tidak membuat game macet');
   },
+  async bahasa() {
+    const x = await b.newContext({ ...devices['Pixel 7'], viewport: { width: 360, height: 700 } }), p = await x.newPage(); p.on('pageerror', e => ok(false, 'bahasa: ' + e.message)); await p.goto(BASE + '/?debug');
+    const txt = () => p.evaluate(() => document.body.innerText); let t = await txt(); ok(await p.title() === 'Fathom: Deep Sea Digger' && t.includes('Start diving') && await p.evaluate(() => document.documentElement.lang) === 'en', 'bawaan bahasa Inggris'); await shot(p, 'en-judul');
+    const wide = () => p.evaluate(() => [...document.querySelectorAll('.panel:not([hidden]) *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).length);
+    for (const l of ['en', 'id']) {
+      await p.evaluate(l => palung.ui.act('lang', l), l); await p.evaluate(() => { const g = palung.game; g.s.money = 9000; g.s.relics = [0, 3, 13]; g.s.cargo[1] = 3; g.dock(); });
+      for (const k of ['up', 'gad', 'mus', 'con', 'map']) { await p.tap(`[role=tab][data-v=${k}]`); await shot(p, `${l}-${k}`); const n = await wide(); if (n) ok(false, `${l}/${k}: ${n} elemen melewati layar`); }
+      await p.evaluate(() => palung.ui.act('pause')); await p.waitForTimeout(100); await shot(p, l + '-jeda'); if (l === 'en') { await p.tap('#p-b [data-v=id]'); t = await txt(); ok(t.includes('Efek suara') && t.includes('Jeda') && t.includes('Kembali'), 'ganti ke Indonesia langsung dari pengaturan'); }
+      await p.evaluate(() => palung.ui.title());
+    }
+    await p.reload(); ok((await txt()).match(/Lanjutkan|Mulai menyelam/), 'pilihan bahasa bertahan setelah muat ulang');
+  },
   async tamat() {
     const p = await open(); await p.tap('#t-play'); await p.evaluate(() => { const g = palung.game; g.s.stations = [4]; g.s.lv.drill = g.s.lv.hull = 5; g.travel(4); let y = 0; for (let i = 0; i < g.w.g.length; i++) if (g.w.g[i] === 8) { y = i; break; } g.w.set(11, 247, 8); g.s.relics = [0]; }); await p.keyboard.down('ArrowDown'); await p.waitForSelector('#found', { state: 'visible', timeout: 9000 }); await p.keyboard.up('ArrowDown'); ok(await p.isVisible('#found'), 'relik ditemukan'); await shot(p, 'relik'); await p.tap('#found .big');
     await p.evaluate(() => { const g = palung.game; g.place(11, 304); g.w.set(11, 304, 0); }); await p.keyboard.down('ArrowDown'); await p.waitForSelector('#win', { state: 'visible', timeout: 15000 }); await p.keyboard.up('ArrowDown'); ok(await p.isVisible('#win'), 'Jantung Palung memicu tamat'); await shot(p, 'tamat'); await p.tap('#win .big'); await p.tap('[data-v=map]'); await p.tap('[data-a=sea]'); await p.tap('[data-a=sea]'); ok(await p.evaluate(() => palung.game.s.tier === 1 && !palung.game.s.won), 'berlayar ke Laut 2');

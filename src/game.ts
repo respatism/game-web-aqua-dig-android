@@ -3,6 +3,7 @@ import { World, hash } from './world';
 import { Save, Contract } from './save';
 import { Sound } from './audio';
 import { Input } from './input';
+import { T } from './i18n';
 
 const { W, H, OFF, DOCKX, DX, DY } = C;
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
@@ -92,7 +93,7 @@ export class Game {
     for (const c of this.s.contracts) {
       if (c.kind !== kind || c.have >= c.need || (kind === 'ore' && c.arg !== arg)) continue;
       c.have = kind === 'depth' ? Math.max(c.have, n) : c.have + n;
-      if (c.have >= c.need) { this.hk.toast('Kontrak selesai! Ambil hadiahnya di dermaga.', 'good'); this.snd.coin(); }
+      if (c.have >= c.need) { this.hk.toast(T('Job done! Collect your reward at the dock.'), 'good'); this.snd.coin(); }
     }
   }
   payOf(c: Contract) { return Math.round(c.pay * (1 + has(this.s, 'contract'))); }
@@ -138,13 +139,13 @@ export class Game {
   use(key: C.GadKey) {
     if (this.mode !== 'play') return;
     const s = this.s, p = this.p;
-    if (!s.gad[key]) { this.snd.deny(); this.hk.toast('Stok habis. Beli lagi di dermaga.', 'warn'); return; }
+    if (!s.gad[key]) { this.snd.deny(); this.hk.toast(T('None left. Buy more at the dock.'), 'warn'); return; }
     if (key === 'shield' && p.shield > 1) return;
     if (key === 'sonar' && p.sonar > 1) return;
-    if (key === 'can' && p.o2 > this.st.o2 * .95) { this.hk.toast('Oksigen masih penuh.'); return; }
+    if (key === 'can' && p.o2 > this.st.o2 * .95) { this.hk.toast(T('Oxygen is already full.')); return; }
     if (key === 'buoy' && p.cy < 2) return;
     s.gad[key]--;
-    if (key === 'bomb') { this.bombs.push({ x: Math.round(p.x), y: Math.round(p.y), t: 1.4, max: 1.4, r: 2.6, mine: false }); this.snd.click(); this.hk.tip('bomb', 'Bom terpasang. Cepat menjauh!'); }
+    if (key === 'bomb') { this.bombs.push({ x: Math.round(p.x), y: Math.round(p.y), t: 1.4, max: 1.4, r: 2.6, mine: false }); this.snd.click(); this.hk.tip('bomb', T('Charge set. Get clear!')); }
     if (key === 'buoy') { this.mode = 'rise'; this.riseT = 0; this.input.reset(); this.snd.drill(false, 0, 0); this.snd.rise(); }
     if (key === 'sonar') { p.sonar = 12; this.snd.sonar(); this.ring(p.x, p.y, '#8ff4ff', 9); }
     if (key === 'shield') { p.shield = 8; this.snd.shield(); this.ring(p.x, p.y, '#fff', 2); }
@@ -232,7 +233,7 @@ export class Game {
     const m = C.depthM(p.cy);
     if (p.cy >= OFF && m > s.best) { s.best = m; this.event('depth', m); }
     if (p.cy >= OFF) { const b = this.zone; if (b !== this.lastBiome) { this.lastBiome = b; this.hk.biome(b); } }
-    if (w.current(p.cx, p.cy)) this.hk.tip('cur', 'Arus kuat! Ikuti arahnya untuk melaju, atau keluar lewat atas/bawah.');
+    if (w.current(p.cx, p.cy)) this.hk.tip('cur', T('Strong current! Ride it for speed, or slip out above or below.'));
   }
   private popBubble(x: number, y: number) {
     this.w.set(x, y, C.EMPTY);
@@ -251,7 +252,7 @@ export class Game {
     const tipX = p.cx + DX[d] * .55, tipY = p.cy + DY[d] * .55;
     const req = t === C.HARD ? C.HARD_REQ[C.biomeAt(y)] : 0;
     if (t === C.BEDROCK || lv < req) {
-      p.load = 0; if ((this.tClank -= dt) <= 0) { this.tClank = .28; this.snd.clank(); this.sparks(tipX, tipY, d, 3); if (t !== C.BEDROCK) this.text(x, y - .3, `Butuh bor ${C.UPGRADES[0].tiers[req]}`, '#ffd3cc'); }
+      p.load = 0; if ((this.tClank -= dt) <= 0) { this.tClank = .28; this.snd.clank(); this.sparks(tipX, tipY, d, 3); if (t !== C.BEDROCK) this.text(x, y - .3, T('Needs {0} drill', T(C.UPGRADES[0].tiers[req])), '#ffd3cc'); }
       return;
     }
     if (this.dig.x !== x || this.dig.y !== y) this.dig = { x, y, k: 0 };
@@ -286,32 +287,32 @@ export class Game {
       const b = C.biomeAt(y), c = Math.round([45, 170, 520, 1500, 4200][b] * rnd(1.4, .7) * (1 + has(this.s, 'chest')) * (1 + this.s.tier * .5));
       this.money(c); this.snd.chest(); this.text(x, y - .4, `+${c}`, '#ffe45c', true); this.event('chest', 1); this.chain(11); this.ring(x, y, '#ffe45c', 1.6);
       for (let i = 0; i < 12; i++) this.part({ x, y, vx: rnd(3, -3), vy: rnd(-1, -5), kind: 'spark', col: '#ffd23f', s: .1, life: .7 });
-      if (Math.random() < .35) { const g = pick(C.GADGETS); if (this.s.gad[g.key] < C.GAD_MAX) { this.s.gad[g.key]++; this.hk.toast(`Peti berisi ${g.name}!`, 'good'); } }
+      if (Math.random() < .35) { const g = pick(C.GADGETS); if (this.s.gad[g.key] < C.GAD_MAX) { this.s.gad[g.key]++; this.hk.toast(T('The chest held: {0}!', T(g.name)), 'good'); } }
     } else if (t === C.RELIC) {
       const b = C.biomeAt(y), left = [0, 1, 2].map(i => b * 3 + i).filter(i => !this.s.relics.includes(i));
       if (left.length) { const id = pick(left); this.s.relics.push(id); this.restat(); this.snd.relic(); this.chain(20); this.ring(x, y, '#fff6c8', 3); this.vibe([40, 40, 80]); this.hk.relic(id); this.hk.save(); }
       else { this.money(500 * (b + 1)); this.snd.chest(); }
-    } else if (t === C.MINE) { this.bombs.push({ x, y, t: mine ? .75 : .15, max: .75, r: 2.1, mine: true }); this.snd.low(); this.hk.tip('mine', 'Ranjau aktif! Mundur sebelum meledak.'); }
-    else if (t === C.MAGMA && mine) { if (this.s.lv.drill < 4) { this.hurt(8, 'magma', this.heat()); this.hk.tip('mag', 'Magma membakar lambung. Bor Plasma membuatmu aman.'); } }
+    } else if (t === C.MINE) { this.bombs.push({ x, y, t: mine ? .75 : .15, max: .75, r: 2.1, mine: true }); this.snd.low(); this.hk.tip('mine', T('Live mine! Back off before it blows.')); }
+    else if (t === C.MAGMA && mine) { if (this.s.lv.drill < 4) { this.hurt(8, T('Magma burned through your hull'), this.heat()); this.hk.tip('mag', T('Magma burns your hull. A Plasma drill keeps you safe.')); } }
     else if (t === C.HEART) { this.s.won = true; this.money(60000 * (1 + this.s.tier * .5)); this.snd.relic(); this.shake = 1; this.ring(x, y, '#b8ffcf', 6); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.win(); }
   }
   private treasure(ore: number, x: number, y: number, mine: boolean) {
     if (mine && this.load < this.st.cap) this.collect(ore, x, y);
     else { this.items.push({ x, y, t: ore, vx: rnd(1, -1), vy: rnd(0, -1) }); if (this.items.length > 80) this.items.shift(); if (mine) this.full(); }
   }
-  private full() { if (this.t - this.shown > 4) { this.shown = this.t; this.hk.toast('Kargo penuh! Kembali ke dermaga atau stasiun.', 'warn'); this.snd.deny(); } }
+  private full() { if (this.t - this.shown > 4) { this.shown = this.t; this.hk.toast(T('Cargo full! Head back to the dock or a station.'), 'warn'); this.snd.deny(); } }
   private collect(ore: number, x: number, y: number) {
     this.s.cargo[ore]++; this.chain(7); this.snd.gem(this.combo); this.event('ore', 1, ore);
     this.part({ x, y, kind: 'ore', o: ore, life: .55, s: .7 });
-    const o = C.ORES[ore]; this.text(x, y - .3, o.name, o.col);
+    const o = C.ORES[ore]; this.text(x, y - .3, T(o.name), o.col);
     if (this.feverT > 0) { const c = Math.ceil(price(this.s, ore) * .5); this.money(c); this.text(x, y - .8, `+${c}`, '#ffe45c'); }
     else if (this.combo >= 3) { const c = Math.ceil(price(this.s, ore) * .04 * this.combo); this.money(c); this.text(x, y - .8, `+${c}`, '#ffe45c'); }
     if (this.load >= this.st.cap) this.full();
   }
   private chain(f: number) {
-    this.combo++; this.comboT = 6; if (this.combo === 3) this.hk.tip('combo', 'Combo! Terus temukan harta untuk mengisi bar Fever.');
+    this.combo++; this.comboT = 6; if (this.combo === 3) this.hk.tip('combo', T('Combo! Keep finding treasure to fill the Fever bar.'));
     if (this.feverT > 0) return;
-    this.fever += f; if (this.fever >= 100) { this.fever = 100; this.feverT = this.feverLen; this.snd.fever(); this.hk.toast('FEVER! Bor super cepat dan bonus koin.', 'good'); this.ring(this.p.x, this.p.y, '#ffe45c', 4); this.event('fever', 1); this.vibe([30, 30, 30, 30, 60]); }
+    this.fever += f; if (this.fever >= 100) { this.fever = 100; this.feverT = this.feverLen; this.snd.fever(); this.hk.toast(T('FEVER! Lightning drill and bonus coins.'), 'good'); this.ring(this.p.x, this.p.y, '#ffe45c', 4); this.event('fever', 1); this.vibe([30, 30, 30, 30, 60]); }
   }
   private heat() { return this.s.lv.hull >= 4 ? .4 : 1; }
 
@@ -336,16 +337,16 @@ export class Game {
       let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
       p.o2 -= dt * r;
     }
-    if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', 'Oksigen menipis! Cari gelembung atau pakai pelampung.'); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
+    if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', T('Oxygen is low! Find a bubble or use the buoy.')); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
     if (p.o2 <= 0) {
-      if (lv.oxy >= 4 && p.reserve) { p.reserve = false; p.o2 = st.o2 * .3; this.hk.toast('Paru cadangan aktif!', 'good'); this.snd.bubble(); }
-      else { p.o2 = 0; p.hp -= dt * st.hp * .16; this.hurtFlash = Math.max(this.hurtFlash, .5); if (p.hp <= 0) return this.die('Kehabisan oksigen'); }
+      if (lv.oxy >= 4 && p.reserve) { p.reserve = false; p.o2 = st.o2 * .3; this.hk.toast(T('Reserve lung kicked in!'), 'good'); this.snd.bubble(); }
+      else { p.o2 = 0; p.hp -= dt * st.hp * .16; this.hurtFlash = Math.max(this.hurtFlash, .5); if (p.hp <= 0) return this.die(T('You ran out of oxygen')); }
     }
     const over = p.cy - OFF - st.safe;
     if (over > 0 && p.shield <= 0) {
       p.hp -= dt * (2.5 + over * .22); this.shake = Math.max(this.shake, .06);
-      if (this.t - this.shown > 5) { this.shown = this.t; this.hk.toast('Tekanan terlalu kuat! Lambung perlu ditingkatkan.', 'warn'); this.snd.rumble(); }
-      if (p.hp <= 0) this.die('Remuk oleh tekanan');
+      if (this.t - this.shown > 5) { this.shown = this.t; this.hk.toast(T('The pressure is crushing you! Your hull needs an upgrade.'), 'warn'); this.snd.rumble(); }
+      if (p.hp <= 0) this.die(T('The pressure crushed you'));
     }
   }
   get crushed() { return this.p.cy - OFF > this.st.safe; }
@@ -358,7 +359,7 @@ export class Game {
       this.tScan = 0;
       for (let y = Math.max(OFF, py - 12); y < Math.min(H - 1, py + 12); y++) for (let x = 0; x < W; x++)
         if (w.get(x, y) === C.BOULDER && !w.solid(x, y + 1) && w.get(x, y + 1) !== C.STATION && !this.falls.some(f => f.x === x && Math.abs(f.y - y) < .5)) {
-          this.falls.push({ x, y, wait: .65 }); if (this.near(x, y, 6)) { this.snd.rumble(); this.hk.tip('fall', 'Batu goyah! Jangan berada di bawahnya.'); }
+          this.falls.push({ x, y, wait: .65 }); if (this.near(x, y, 6)) { this.snd.rumble(); this.hk.tip('fall', T("Loose rock! Don't stay under it.")); }
         }
     }
     for (const f of this.falls) {
@@ -368,9 +369,9 @@ export class Game {
         continue;
       }
       const ny = f.y + dt * 8.5, cell = Math.floor(ny) + 1;
-      if (this.near(f.x, ny, .72) && this.p.y > f.y - .2) { this.hurt(24, 'Tertimpa batu'); this.crumble(f, ny); continue; }
+      if (this.near(f.x, ny, .72) && this.p.y > f.y - .2) { this.hurt(24, T('A rock fell on you')); this.crumble(f, ny); continue; }
       const c = this.creatures.find(c => Math.abs(c.x - f.x) < .7 && Math.abs(c.y - ny) < .7);
-      if (c) { this.kill(c); this.text(f.x, ny - .5, 'Gepeng!', '#fff', true); }
+      if (c) { this.kill(c); this.text(f.x, ny - .5, T('Squash!'), '#fff', true); }
       if (w.solid(f.x, cell) || w.get(f.x, cell) === C.STATION) { w.set(f.x, cell - 1, C.BOULDER); f.done = true; if (this.near(f.x, cell, 8)) { this.snd.crack(true); this.shake = Math.max(this.shake, .15); this.chips(f.x, cell - .6, this.colOf(C.BOULDER, cell), 5); } }
       else { if (w.get(f.x, cell) === C.BUBBLE) w.set(f.x, cell, C.EMPTY); f.y = ny; }
     }
@@ -384,7 +385,7 @@ export class Game {
       const R = Math.ceil(b.r);
       for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (x * x + y * y <= b.r * b.r) { const cx = b.x + x, cy = b.y + y; if (this.w.get(cx, cy) !== C.RELIC) this.breakTile(cx, cy, false); }
       for (const c of [...this.creatures]) if (Math.hypot(c.x - b.x, c.y - b.y) < b.r + .5) this.kill(c);
-      if (Math.hypot(this.p.x - b.x, this.p.y - b.y) < b.r) this.hurt(b.mine ? 20 : 16, 'Terkena ledakan');
+      if (Math.hypot(this.p.x - b.x, this.p.y - b.y) < b.r) this.hurt(b.mine ? 20 : 16, T('You were caught in a blast'));
     }
     this.bombs = this.bombs.filter(b => b.t > 0);
   }
@@ -410,7 +411,7 @@ export class Game {
     const p = this.p; if (p.cy < OFF + 2 * C.ZONE - 4) return;
     for (let y = Math.round(p.y) + 1; y <= Math.round(p.y) + 4; y++) {
       const x = Math.round(p.x), t = this.w.get(x, y);
-      if (t === C.VENT) { if (this.ventPhase(x, y) === 2 && this.ventReach(x, y) >= y - Math.round(p.y)) this.hurt(17, 'Tersembur geyser', this.heat()); break; }
+      if (t === C.VENT) { if (this.ventPhase(x, y) === 2 && this.ventReach(x, y) >= y - Math.round(p.y)) this.hurt(17, T('A geyser scalded you'), this.heat()); break; }
       if (C.isSolid(t)) break;
     }
   }
@@ -457,8 +458,8 @@ export class Game {
         if (Math.random() < dt * 5) this.bounce(c, dir);
       } else if (d < .7) {
         if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
-        this.hurt(c.d.dmg, `Diserang ${c.d.name}`); if (this.mode !== 'play') return;
-        this.hk.tip('mob', 'Hadapkan bor ke makhluk untuk melawannya!');
+        this.hurt(c.d.dmg, T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;
+        this.hk.tip('mob', T('Point your drill at creatures to fight back!'));
         this.bounce(c, dx > 0 ? 3 : 1); if (c.hp <= 0) this.kill(c);
       }
     }

@@ -1,4 +1,6 @@
-# Palung: Gali Harta Laut
+# Fathom: Deep Sea Digger
+
+**Main di sini / play here: https://zaleralexi.github.io/game-web-aqua-dig-android/**
 
 Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + TypeScript, tanpa library saat berjalan, tanpa berkas gambar atau suara (semuanya prosedural).
 
@@ -9,7 +11,7 @@ Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + 
 2. Di repositori: **Settings → Pages → Source: GitHub Actions**. Repo privat butuh paket GitHub berbayar; di paket gratis, jadikan repo publik dulu.
 3. Buka tab **Actions**, jalankan ulang "Deploy ke GitHub Pages" bila proses pertama gagal karena langkah 2 belum aktif.
 4. Buka `https://zaleralexi.github.io/game-web-aqua-dig-android/` di Chrome Android.
-5. Ketuk **Pasang di HP** di layar judul, atau menu ⋮ → **Tambahkan ke Layar Utama**. Setelah itu game bisa dimainkan tanpa internet.
+5. Ketuk **Install app** di layar judul, atau menu ⋮ → **Tambahkan ke Layar Utama**. Setelah itu game bisa dimainkan tanpa internet.
 
 ### Host lain
 ```
@@ -27,7 +29,7 @@ Buka alamat "Di HP" yang tercetak, misalnya `http://192.168.1.5:8080`. Alamat `h
 
 ## Cara bermain
 - Tabrakkan bor ke blok untuk menggali. Naik ke kapal induk untuk menjual, mengisi oksigen, dan upgrade.
-- Kontrol: joystick mengambang, D-pad, atau tap arah (ganti di Jeda). Keyboard: panah/WASD, `1`-`5` untuk alat, `Esc` untuk jeda.
+- Kontrol: joystick mengambang, D-pad, atau tap arah (ganti di menu Jeda, begitu juga bahasa Inggris/Indonesia). Keyboard: panah/WASD, `1`-`5` untuk alat, `Esc` untuk jeda.
 - Bor adalah senjata: hadapkan ke makhluk untuk melawannya.
 - Batu bulat jatuh bila bawahnya kosong. Pancing makhluk ke bawahnya.
 - Harta beruntun mengisi bar Fever.
@@ -42,4 +44,4 @@ Buka alamat "Di HP" yang tercetak, misalnya `http://192.168.1.5:8080`. Alamat `h
 | `npm test` | Simulasi keseimbangan + uji browser (butuh Playwright) |
 | `npm run icons` | Membuat ulang ikon dari sprite |
 
-Angka keseimbangan (harga, kekerasan, bahaya, bonus relik) ada di `src/config.ts`. Progres tersimpan di `localStorage` per alamat situs; pindahkan lewat Jeda → Pindahkan atau hapus progres.
+Angka keseimbangan (harga, kekerasan, bahaya, bonus relik) ada di `src/config.ts`, teks Inggris/Indonesia di `src/i18n.ts`. Progres tersimpan di `localStorage` per alamat situs; pindahkan lewat Paused → Move or erase progress.

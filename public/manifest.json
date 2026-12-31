@@ -1,9 +1,9 @@
 {
   "id": "./",
-  "name": "Palung: Gali Harta Laut",
-  "short_name": "Palung",
-  "description": "Gali dasar laut, kumpulkan harta, dan naik sebelum napasmu habis.",
-  "lang": "id",
+  "name": "Fathom: Deep Sea Digger",
+  "short_name": "Fathom",
+  "description": "Dig into the seabed, haul up treasure, and surface before your air runs out.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

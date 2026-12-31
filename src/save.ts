@@ -1,3 +1,4 @@
+import type { Lang } from './i18n';
 import { GadKey, ORES, RELICS, UpKey, DOCKX, H, W } from './config';
 
 export type ControlMode = 'stick' | 'dpad' | 'tap';
@@ -10,7 +11,7 @@ export interface Save {
   seed: number; grid: string; cargo: number[];
   p: { x: number; y: number; hp: number; o2: number };
   tips: string[];
-  set: { mode: ControlMode; lefty: boolean; sfx: boolean; music: boolean; vibe: boolean };
+  set: { mode: ControlMode; lang: Lang; lefty: boolean; sfx: boolean; music: boolean; vibe: boolean };
 }
 const KEY = 'palung-save-v1';
 
@@ -21,7 +22,7 @@ export const fresh = (): Save => ({
   relics: [], stations: [], best: 0, tier: 0, won: false, dives: 0, earned: 0, contracts: [], done: 0,
   seed: (Math.random() * 1e9) | 0, grid: '', cargo: ORES.map(() => 0),
   p: { x: DOCKX, y: 1, hp: -1, o2: -1 }, tips: [],
-  set: { mode: 'stick', lefty: false, sfx: true, music: true, vibe: true },
+  set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true },
 });
 
 const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
@@ -46,6 +47,7 @@ export function sanitize(o: any): Save | null {
   f.tips = Array.isArray(o.tips) ? o.tips.filter((t: any) => typeof t === 'string').slice(0, 40) : [];
   if (o.set && typeof o.set === 'object') {
     if (['stick', 'dpad', 'tap'].includes(o.set.mode)) f.set.mode = o.set.mode;
+    if (o.set.lang === 'id') f.set.lang = 'id';
     for (const k of ['lefty', 'sfx', 'music', 'vibe'] as const) if (typeof o.set[k] === 'boolean') f.set[k] = o.set[k];
   }
   return f;

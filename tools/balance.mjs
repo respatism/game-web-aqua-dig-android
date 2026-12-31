@@ -1,9 +1,15 @@
 // Bot memainkan game tanpa layar untuk memeriksa keseimbangan: node tools/balance.mjs [seed]
 import { build } from 'esbuild';
-const src = `export * from './game'; export * as C from './config'; export { fresh, encode, decode } from './save';`;
+const src = `export * from './game'; export * as C from './config'; export { fresh, encode, decode } from './save'; export { translated } from './i18n';`;
 const out = (await build({ stdin: { contents: src, resolveDir: 'src', loader: 'ts' }, bundle: true, write: false, format: 'esm' })).outputFiles[0].text;
-const { Game, C, fresh, encode, decode } = await import('data:text/javascript;base64,' + Buffer.from(out).toString('base64'));
+const { Game, C, fresh, encode, decode, translated } = await import('data:text/javascript;base64,' + Buffer.from(out).toString('base64'));
 let sd = Number(process.argv[2]) || 1; Math.random = () => { sd = (sd * 1664525 + 1013904223) % 4294967296; return sd / 4294967296; };
+// Setiap teks yang tampil harus punya terjemahan
+import { readFileSync } from 'node:fs';
+const texts = [...C.BIOMES.flatMap(b => [b.name, b.hint]), ...C.ORES.map(o => o.name), ...C.UPGRADES.flatMap(u => [u.name, ...u.tiers, ...u.perks.filter(Boolean)]), ...C.GADGETS.flatMap(g => [g.name, g.desc]), ...C.RELICS.flatMap(r => [r.name, r.lore, r.bonus]), ...C.CREATURES.map(c => c.name)];
+for (const f of ['ui', 'game', 'render']) for (const m of readFileSync(`src/${f}.ts`, 'utf8').matchAll(/\bT\((?:'([^']+)'|"([^"]+)")/g)) texts.push(m[1] ?? m[2]);
+for (const m of readFileSync('src/index.html', 'utf8').matchAll(/data-t="([^"]+)"/g)) texts.push(m[1]);
+const missing = texts.filter(t => !translated(t)); if (missing.length) throw new Error('Belum diterjemahkan: ' + missing.join(' | '));
 const nil = new Proxy({}, { get: () => () => { } }), input = { dir: -1, update() { }, arrived() { }, reset() { this.dir = -1; } };
 const s = fresh(); s.tips = []; let deaths = {}, won = 0, died = false, mins = 0, relics = 0, feverN = 0;
 const g = new Game(s, input, nil, { toast: m => { if (m.startsWith('FEVER')) feverN++; }, tip() { }, dock() { }, station() { }, relic() { relics++; }, dead: c => { deaths[c] = (deaths[c] || 0) + 1; died = true; }, win() { won = mins; }, biome() { }, save() { } });

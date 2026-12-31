@@ -1,5 +1,6 @@
 import * as C from './config';
 import { Game } from './game';
+import { T } from './i18n';
 import { hash } from './world';
 import * as S from './sprites';
 
@@ -195,9 +196,9 @@ export class Renderer {
         const cx = Math.max(m, Math.min(vw - m, sx)), cy = Math.max(top, Math.min(bot, sy)), a = Math.atan2(sy - cy, sx - cx); c.save(); c.translate(cx, cy); c.fillStyle = 'rgba(6,34,43,.8)'; c.beginPath(); c.arc(0, 0, ts * .36, 0, TAU); c.fill(); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(ts * .27, 0); c.lineTo(-ts * .12, -ts * .19); c.lineTo(-ts * .12, ts * .19); c.fill(); c.rotate(-a);
         c.font = `800 ${12 * this.dpr}px "Nunito Variable", sans-serif`; c.textAlign = 'center'; c.lineWidth = 3 * this.dpr; c.strokeStyle = '#06222b'; c.fillStyle = '#fff'; const s = `${label} ${Math.round(Math.hypot(x - p.x, y - p.y) * C.M)} m`, tx = Math.max(48 * this.dpr, Math.min(vw - 48 * this.dpr, cx)) - cx; c.strokeText(s, tx, -ts * .46); c.fillText(s, tx, -ts * .46); c.restore();
       };
-      for (let b = 1; b < C.ZONES; b++) { const y = OFF + b * C.ZONE; if (!g.s.stations.includes(b) && Math.abs(y - p.cy) < 26) { ptr(DOCKX, y, '#ffd23f', 'Stasiun'); break; } }
-      if (H - p.cy < 40 && !g.s.won) ptr(DOCKX, OFF + C.ZONE * C.ZONES - 1, '#5cffc4', 'Jantung');
-      if (sonar) { let best = 1e9, bx = 0, by = 0; for (let i = OFF * W; i < w.g.length; i++) if (w.g[i] === C.RELIC) { const x = i % W, y = (i / W) | 0, d = Math.hypot(x - p.cx, y - p.cy); if (d < best) { best = d; bx = x; by = y; } } if (best < 70) ptr(bx, by, '#fff1a8', 'Relik'); }
+      for (let b = 1; b < C.ZONES; b++) { const y = OFF + b * C.ZONE; if (!g.s.stations.includes(b) && Math.abs(y - p.cy) < 26) { ptr(DOCKX, y, '#ffd23f', T('Station')); break; } }
+      if (H - p.cy < 40 && !g.s.won) ptr(DOCKX, OFF + C.ZONE * C.ZONES - 1, '#5cffc4', T('Heart'));
+      if (sonar) { let best = 1e9, bx = 0, by = 0; for (let i = OFF * W; i < w.g.length; i++) if (w.g[i] === C.RELIC) { const x = i % W, y = (i / W) | 0, d = Math.hypot(x - p.cx, y - p.cy); if (d < best) { best = d; bx = x; by = y; } } if (best < 70) ptr(bx, by, '#fff1a8', T('Relic')); }
     }
     // Vignette saat terluka atau oksigen kritis
     const low = g.mode === 'play' && p.o2 < g.st.o2 * .25 ? .28 + .2 * Math.sin(g.t * 6) : 0, a = Math.max(low, g.hurtFlash * .5, g.mode === 'play' && g.crushed ? .4 : 0);

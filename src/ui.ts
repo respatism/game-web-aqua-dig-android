@@ -5,10 +5,13 @@ import * as I from './icons';
 import { sub, tile } from './sprites';
 import { Input } from './input';
 import { Sound } from './audio';
+import { T, lang, setLang } from './i18n';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const fmt = (n: number) => Math.round(n).toLocaleString('id-ID');
-const short = (n: number) => n < 1e5 ? fmt(n) : n < 1e6 ? (n / 1e3).toFixed(0) + ' rb' : (n / 1e6).toFixed(n < 1e7 ? 2 : 1).replace('.', ',') + ' jt';
+const loc = () => lang() === 'id' ? 'id-ID' : 'en-US';
+const fmt = (n: number) => Math.round(n).toLocaleString(loc());
+const dec = (n: number, d = 1) => n.toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const short = (n: number) => n < 1e5 ? fmt(n) : n < 1e6 ? dec(n / 1e3, 0) + T('K') : dec(n / 1e6, n < 1e7 ? 2 : 1) + T('M');
 const coin = '<i class="coin"></i>';
 type Tab = 'up' | 'gad' | 'mus' | 'con' | 'map';
 
@@ -24,7 +27,7 @@ export class UI {
     addEventListener('pointermove', e => { if (held?.id === e.pointerId && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 14) drop(); });
     addEventListener('pointerup', e => { if (held?.id !== e.pointerId) return; const k = held.b.dataset.g as C.GadKey; drop(); this.g.use(k); });
     addEventListener('pointercancel', e => { if (held?.id === e.pointerId) drop(); });
-    $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" aria-label="${g.name}" title="${g.name} (${i + 1})"><img src="${I.gadIcon(g.key)}" alt=""><b></b></button>`).join('');
+    $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" title="${i + 1}"><img src="${I.gadIcon(g.key)}" alt=""><b></b></button>`).join('');
   }
   bind(g: Game) { this.g = g; this.applySet(); }
   key(code: string) {
@@ -45,53 +48,53 @@ export class UI {
     this.bar('o2', p.o2 / g.st.o2); this.put('o2n', String(Math.ceil(p.o2))); this.cls('o2w', 'low', p.o2 < g.st.o2 * .25);
     this.bar('hp', p.hp / g.st.hp); this.put('hpn', String(Math.ceil(Math.max(0, p.hp)))); this.cls('hpw', 'low', p.hp < g.st.hp * .3);
     this.put('money', short(g.s.money)); this.put('depth', p.cy < C.OFF ? '0 m' : `${C.depthM(p.cy)} m`); this.put('cargo', `${g.load}/${g.st.cap}`); this.cls('cargow', 'full', g.load >= g.st.cap);
-    this.bar('fev', g.fever / 100); this.cls('fevw', 'on', g.fever > 1 || g.combo > 1); this.cls('fevw', 'max', g.feverT > 0); this.put('combo', g.feverT > 0 ? 'FEVER!' : g.combo > 1 ? `Combo ${g.combo}×` : 'Fever');
+    this.bar('fev', g.fever / 100); this.cls('fevw', 'on', g.fever > 1 || g.combo > 1); this.cls('fevw', 'max', g.feverT > 0); this.put('combo', g.feverT > 0 ? 'FEVER!' : g.combo > 1 ? T('Combo {0}×', g.combo) : 'Fever');
     for (const d of C.GADGETS) { const b = $(`gad-${d.key}`).lastElementChild as HTMLElement, n = String(g.s.gad[d.key]); if (b.textContent !== n) { b.textContent = n; b.parentElement!.classList.toggle('off', n === '0'); } }
   }
   toast(m: string, kind = 'info') { const t = $('toast'); t.textContent = m; t.dataset.k = kind; this.cls('toast', 'on', true); this.toastT = 2.8; }
   tip(id: string, m: string) { if (this.g.s.tips.includes(id)) return; this.g.s.tips.push(id); this.tips.push(m); }
-  banner(b: number) { const e = $('banner'), z = C.BIOMES[b]; e.innerHTML = `<b>${z.name}</b><span>${z.hint}</span>`; e.style.setProperty('--c', z.accent); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+  banner(b: number) { const e = $('banner'), z = C.BIOMES[b]; e.innerHTML = `<b>${T(z.name)}</b><span>${T(z.hint)}</span>`; e.style.setProperty('--c', z.accent); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
 
   // ---------- Panel ----------
   private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; if (id) this.input.reset(); this.confirm = ''; }
-  title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? 'Lanjutkan' : 'Mulai menyelam'; $('t-info').textContent = this.g.s.dives ? `Terdalam ${this.g.s.best} m, relik ${this.g.s.relics.length}/15` : 'Gali, kumpulkan harta, naik sebelum napasmu habis.'; }
+  title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
   dock(r: Receipt) { this.receipt = r; if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); }
   private drawDock() {
     const s = this.g.s; this.put('d-money', fmt(s.money));
-    const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${C.ORES[x.ore].name}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : '<p>Oksigen dan lambung sudah penuh lagi.</p>';
+    const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;
     const done = s.contracts.filter(c => c.have >= c.need).length;
-    $('d-tabs').innerHTML = ([['up', 'Bengkel'], ['gad', 'Alat'], ['mus', 'Museum'], ['con', 'Kontrak'], ['map', 'Rute']] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${k === 'con' && done ? `<em>${done}</em>` : ''}</button>`).join('');
+    $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Jobs')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${k === 'con' && done ? `<em>${done}</em>` : ''}</button>`).join('');
     $('d-body').innerHTML = { up: () => this.vUp(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
     $('d-pre').hidden = this.tab !== 'up';
   }
   private btn(a: string, v: string, cost: number) { const ok = this.g.s.money >= cost; return `<button class="buy" data-a="${a}" data-v="${v}" ${ok ? '' : 'aria-disabled="true"'}>${short(cost)} ${coin}</button>`; }
   private vUp() {
     const s = this.g.s;
-    const val = (k: C.UpKey, st: Stats) => ({ drill: `Tenaga ${st.power.toFixed(1).replace('.', ',')}`, oxy: `${st.o2} detik`, hull: `${st.hp} HP, aman ${st.safe > 900 ? 'di mana pun' : `sampai ${st.safe * C.M} m`}`, cargo: `${st.cap} slot`, engine: `Laju ${st.speed.toFixed(1).replace('.', ',')}`, lamp: `Pandang ${(st.light * C.M).toFixed(0)} m` })[k];
+    const val = (k: C.UpKey, st: Stats) => ({ drill: T('Power {0}', dec(st.power)), oxy: T('{0} seconds', st.o2), hull: st.safe > 900 ? T('{0} HP, safe at any depth', st.hp) : T('{0} HP, safe to {1} m', st.hp, st.safe * C.M), cargo: T('{0} slots', st.cap), engine: T('Speed {0}', dec(st.speed)), lamp: T('Sight {0} m', dec(st.light * C.M, 0)) })[k];
     return '<ul class="rows">' + C.UPGRADES.map(u => {
       const lv = s.lv[u.key], max = lv >= 5, look = { ...s.lv, [u.key]: Math.min(5, lv + 1) }, next = statsOf({ ...s, lv: look });
-      return `<li><img class="ic" src="${I.upIcon(u.key, look)}" alt=""><div><h3>${u.name} <small>${max ? u.tiers[5] : `${u.tiers[lv]} → ${u.tiers[lv + 1]}`}</small></h3><p>${max ? u.perks[5] : u.perks[lv + 1]}</p><div class="pips" aria-label="Tingkat ${lv} dari 5">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? '<b class="max">Maks</b>' : this.btn('up', u.key, u.cost[lv])}</li>`;
+      return `<li><img class="ic" src="${I.upIcon(u.key, look)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, u.cost[lv])}</li>`;
     }).join('') + '</ul>';
   }
-  private vGad() { return '<ul class="rows">' + C.GADGETS.map(d => { const n = this.g.s.gad[d.key]; return `<li><img class="ic" src="${I.gadIcon(d.key)}" alt=""><div><h3>${d.name} <small>punya ${n}/${C.GAD_MAX}</small></h3><p>${d.desc}</p></div>${n >= C.GAD_MAX ? '<b class="max">Penuh</b>' : this.btn('gad', d.key, this.g.gadCost(d))}</li>`; }).join('') + '</ul>'; }
+  private vGad() { return '<ul class="rows">' + C.GADGETS.map(d => { const n = this.g.s.gad[d.key]; return `<li><img class="ic" src="${I.gadIcon(d.key)}" alt=""><div><h3>${T(d.name)} <small>${n}/${C.GAD_MAX}</small></h3><p>${T(d.desc)}</p></div>${n >= C.GAD_MAX ? `<b class="max">${T('Full')}</b>` : this.btn('gad', d.key, this.g.gadCost(d))}</li>`; }).join('') + '</ul>'; }
   private vMus() {
     const s = this.g.s;
-    return `<p class="lead"><b>${s.relics.length} dari 15 relik.</b> Tiap relik memberi bonus permanen. Satu ruang lengkap menambah harga jual 5%${sets(s) ? ` (sekarang +${sets(s) * 5}%)` : ''}. Pakai sonar untuk melacak relik.</p>` + C.BIOMES.map((b, i) => `<section class="hall" style="--c:${b.accent};--b:${b.back}"><h3>${b.name}</h3><div>${[0, 1, 2].map(j => { const id = i * 3 + j, r = C.RELICS[id], k = s.relics.includes(id); return `<figure class="${k ? '' : 'un'}"><img src="${I.relicIcon(id, k)}" alt=""><figcaption>${k ? `<b>${r.name}</b>${r.bonus}` : '<b>Belum ditemukan</b>'}</figcaption></figure>`; }).join('')}</div></section>`).join('');
+    return `<p class="lead"><b>${T('{0} of 15 relics.', s.relics.length)}</b> ${T('Every relic grants a permanent bonus. Each completed hall raises sale prices by 5%. Use sonar to track relics down.')}${sets(s) ? ' ' + T('Hall bonus now: +{0}%.', sets(s) * 5) : ''}</p>` + C.BIOMES.map((b, i) => `<section class="hall" style="--c:${b.accent};--b:${b.back}"><h3>${T(b.name)}</h3><div>${[0, 1, 2].map(j => { const id = i * 3 + j, r = C.RELICS[id], k = s.relics.includes(id); return `<figure class="${k ? '' : 'un'}"><img src="${I.relicIcon(id, k)}" alt=""><figcaption>${k ? `<b>${T(r.name)}</b>${T(r.bonus)}` : `<b>${T('Not found yet')}</b>`}</figcaption></figure>`; }).join('')}</div></section>`).join('');
   }
   private cText(c: Contract): [string, string] {
-    if (c.kind === 'ore') return [I.oreIcon(c.arg), `Kumpulkan ${c.need} ${C.ORES[c.arg].name}`];
-    if (c.kind === 'chest') return [I.chestIcon(), `Buka ${c.need} peti harta`];
-    if (c.kind === 'fever') return [I.feverIcon(), `Aktifkan Fever ${c.need} kali`];
-    if (c.kind === 'kill') return [I.mobIcon(), `Kalahkan ${c.need} makhluk`];
-    return [I.depthIcon(), `Capai kedalaman ${c.need} m`];
+    if (c.kind === 'ore') return [I.oreIcon(c.arg), T('Collect {0} × {1}', c.need, T(C.ORES[c.arg].name))];
+    if (c.kind === 'chest') return [I.chestIcon(), T('Open {0} treasure chests', c.need)];
+    if (c.kind === 'fever') return [I.feverIcon(), T('Trigger Fever {0} times', c.need)];
+    if (c.kind === 'kill') return [I.mobIcon(), T('Defeat {0} creatures', c.need)];
+    return [I.depthIcon(), T('Reach a depth of {0} m', c.need)];
   }
   private vCon() {
-    return '<ul class="rows">' + this.g.s.contracts.map((c, i) => { const [ic, tx] = this.cText(c), d = c.have >= c.need; return `<li class="${d ? 'done' : ''}"><img class="ic" src="${ic}" alt=""><div><h3>${tx}</h3><div class="prog"><i style="width:${Math.min(100, c.have / c.need * 100)}%"></i></div><p>${Math.min(c.have, c.need)} dari ${c.need}${c.kind === 'depth' ? ' m' : ''}</p></div>${d ? `<button class="buy" data-a="claim" data-v="${i}">Ambil ${short(this.g.payOf(c))} ${coin}</button>` : `<b class="max">${short(this.g.payOf(c))} ${coin}</b>`}</li>`; }).join('') + `</ul><p class="lead">Kontrak baru langsung muncul setelah hadiah diambil. Selesai sejauh ini: ${this.g.s.done}.</p>`;
+    return '<ul class="rows">' + this.g.s.contracts.map((c, i) => { const [ic, tx] = this.cText(c), d = c.have >= c.need; return `<li class="${d ? 'done' : ''}"><img class="ic" src="${ic}" alt=""><div><h3>${tx}</h3><div class="prog"><i style="width:${Math.min(100, c.have / c.need * 100)}%"></i></div><p>${T('{0} of {1}', Math.min(c.have, c.need), c.need)}${c.kind === 'depth' ? ' m' : ''}</p></div>${d ? `<button class="buy" data-a="claim" data-v="${i}">${T('Claim')} ${short(this.g.payOf(c))} ${coin}</button>` : `<b class="max">${short(this.g.payOf(c))} ${coin}</b>`}</li>`; }).join('') + `</ul><p class="lead">${T('A new job appears as soon as you claim a reward. Finished so far: {0}.', this.g.s.done)}</p>`;
   }
   private vMap() {
     const s = this.g.s;
-    return `<p class="lead">Aktifkan stasiun di bawah laut dengan menyentuhnya, lalu turun langsung dari sini.</p><ol class="map">${C.BIOMES.map((b, i) => { const on = i === 0 || s.stations.includes(i); return `<li style="--b:${b.back};--c:${b.soft}"><div><h3>${b.name}</h3><p>${i * C.ZONE * C.M} sampai ${(i + 1) * C.ZONE * C.M} m</p></div>${i === 0 ? '<button class="buy" data-a="dive">Selam</button>' : on ? `<button class="buy" data-a="go" data-v="${i}">Ke stasiun</button>` : '<b class="max">Belum aktif</b>'}</li>`; }).join('')}</ol>
-    <div class="sea"><p>${s.won ? 'Jantung Palung sudah kamu temukan. Laut berikutnya lebih ganas, tetapi semua harta bernilai 50% lebih tinggi.' : 'Dasar laut sudah habis digali? Pindah ke perairan baru, dengan harta dan terowongan yang baru. Upgrade, relik, dan stasiun tetap milikmu.'}</p><button class="alt" data-a="sea">${this.confirm === 'sea' ? 'Yakin? Ketuk lagi' : s.won ? `Berlayar ke Laut ${s.tier + 2}` : 'Pindah perairan'}</button></div>`;
+    return `<p class="lead">${T('Touch a station underwater to activate it, then descend straight to it from here.')}</p><ol class="map">${C.BIOMES.map((b, i) => { const on = i === 0 || s.stations.includes(i); return `<li style="--b:${b.back};--c:${b.soft}"><div><h3>${T(b.name)}</h3><p>${T('{0} to {1} m', i * C.ZONE * C.M, (i + 1) * C.ZONE * C.M)}</p></div>${i === 0 ? `<button class="buy" data-a="dive">${T('Dive')}</button>` : on ? `<button class="buy" data-a="go" data-v="${i}">${T('To station')}</button>` : `<b class="max">${T('Not active')}</b>`}</li>`; }).join('')}</ol>
+    <div class="sea"><p>${s.won ? T('You found the Heart of the Abyss. The next sea is fiercer, but all treasure is worth 50% more.') : T('Seabed picked clean? Move to new waters with fresh treasure and tunnels. You keep your upgrades, relics and stations.')}</p><button class="alt" data-a="sea">${this.confirm === 'sea' ? T('Sure? Tap again') : s.won ? T('Sail to Sea {0}', s.tier + 2) : T('Move to new waters')}</button></div>`;
   }
   /** Pratinjau kapal hidup di bengkel, selalu memakai peralatan yang terpasang. */
   private preview() {
@@ -109,54 +112,64 @@ export class UI {
     }; this.raf = requestAnimationFrame(f);
   }
   station(b: number, r: Receipt, first: boolean) {
-    this.open('station'); $('s-t').textContent = first ? 'Stasiun aktif!' : 'Stasiun kedalaman';
-    $('s-b').innerHTML = `<p>${first ? `Kamu bisa turun langsung ke ${C.BIOMES[b].name} dari dermaga.` : C.BIOMES[b].name + ' menanti di bawah.'} Oksigen dan lambung terisi penuh.</p>` + (r.total ? `<div class="rec"><div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${C.ORES[x.ore].name}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong></div><p class="fine">Stasiun membeli dengan 75% harga dermaga.</p>` : '');
+    this.open('station'); $('s-t').textContent = first ? T('Station online!') : T('Depth station');
+    $('s-b').innerHTML = `<p>${first ? T('You can now descend from the dock straight to: {0}.', T(C.BIOMES[b].name)) : T('Next below: {0}.', T(C.BIOMES[b].name))} ${T('Oxygen and hull fully restored.')}</p>` + (r.total ? `<div class="rec"><div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong></div><p class="fine">${T('Stations pay 75% of dock prices.')}</p>` : '');
   }
-  relic(id: number) { const r = C.RELICS[id]; this.g.mode = 'panel'; this.input.reset(); this.open('found'); $('f-b').innerHTML = `<img src="${I.relicIcon(id, true)}" alt=""><h2>${r.name}</h2><p>${r.lore}</p><strong>${r.bonus}</strong>${sets(this.g.s) && [0, 1, 2].every(i => this.g.s.relics.includes(Math.floor(id / 3) * 3 + i)) ? '<p>Ruang museum ini lengkap: harga jual +5%.</p>' : ''}`; }
-  dead(cause: string, lost: number) { setTimeout(() => { this.open('dead'); $('x-b').textContent = `${cause}. Tim penyelamat menarikmu ke dermaga${lost ? `, tetapi ${lost} barang hanyut` : ''}. Uang, upgrade, dan relik aman.`; }, 900); }
-  win() { this.open('win'); $('w-b').innerHTML = `<img src="${I.heartIcon()}" alt=""><h2>Jantung Palung!</h2><p>${C.ZONE * C.ZONES * C.M} meter di bawah laut, kamu menemukan yang dicari semua orang. Dermaga membayar mahal untuk ceritanya, dan perairan yang lebih ganas kini terbuka di menu Rute.</p>`; }
+  relic(id: number) { const r = C.RELICS[id]; this.g.mode = 'panel'; this.input.reset(); this.open('found'); $('f-b').innerHTML = `<img src="${I.relicIcon(id, true)}" alt=""><h2>${T(r.name)}</h2><p>${T(r.lore)}</p><strong>${T(r.bonus)}</strong>${sets(this.g.s) && [0, 1, 2].every(i => this.g.s.relics.includes(Math.floor(id / 3) * 3 + i)) ? `<p>${T('Museum hall complete: sale prices +5%.')}</p>` : ''}`; }
+  dead(cause: string, lost: number) { setTimeout(() => { this.open('dead'); $('x-b').textContent = `${cause}. ${T('A rescue crew towed you to the dock.')}${lost ? ' ' + T('Cargo lost: {0}.', lost) : ''} ${T('Your coins, upgrades and relics are safe.')}`; }, 900); }
+  win() { this.open('win'); $('w-b').innerHTML = `<img src="${I.heartIcon()}" alt=""><h2>${T('Heart of the Abyss')}</h2><p>${T('{0} meters down, you found what everyone was looking for. The dock pays well for the story, and a fiercer sea is now open under Routes.', C.ZONE * C.ZONES * C.M)}</p>`; }
 
   private setHtml() {
-    const s = this.g.s.set, m: [ControlMode, string, string][] = [['stick', 'Joystick', 'Sentuh dan geser di mana saja'], ['dpad', 'D-pad', 'Empat tombol besar di bawah'], ['tap', 'Tap arah', 'Sentuh di sekitar kapal']];
+    const s = this.g.s.set, m: [ControlMode, string, string][] = [['stick', T('Joystick'), T('Touch and drag anywhere')], ['dpad', T('D-pad'), T('Four big buttons below')], ['tap', T('Tap to steer'), T('Touch around the sub')]];
     const sw = (k: string, n: string) => `<button class="sw" role="switch" aria-checked="${(s as any)[k]}" data-a="set" data-v="${k}">${n}<i></i></button>`;
-    $('p-b').innerHTML = `<h3>Kontrol</h3><div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div><div class="sws">${sw('sfx', 'Efek suara')}${sw('music', 'Musik')}${sw('vibe', 'Getar')}${sw('lefty', 'D-pad di kanan')}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'}</button>` : ''}
-    <details><summary>Pindahkan atau hapus progres</summary><p>Salin kode ini untuk melanjutkan di perangkat atau alamat lain. Untuk memuat, tempel kode lain lalu ketuk Muat.</p><textarea id="code" rows="3" spellcheck="false" aria-label="Kode simpanan"></textarea><div class="two"><button class="alt" data-a="copy">Salin kode</button><button class="alt" data-a="load">Muat kode</button></div><button class="alt danger" data-a="wipe">Hapus semua progres</button></details>`;
+    $('p-b').innerHTML = `<h3>${T('Language')}</h3><div class="lang">${this.langs()}</div><h3>${T('Controls')}</h3><div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div><div class="sws">${sw('sfx', T('Sound effects'))}${sw('music', T('Music'))}${sw('vibe', T('Vibration'))}${sw('lefty', T('D-pad on the right'))}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? T('Exit full screen') : T('Full screen')}</button>` : ''}
+    <details><summary>${T('Move or erase progress')}</summary><p>${T('Copy this code to continue on another device or address. To load, paste a code and tap Load code.')}</p><textarea id="code" rows="3" spellcheck="false" aria-label="${T('Save code')}"></textarea><div class="two"><button class="alt" data-a="copy">${T('Copy code')}</button><button class="alt" data-a="load">${T('Load code')}</button></div><button class="alt danger" data-a="wipe">${T('Erase all progress')}</button></details>`;
   }
   applySet() {
-    const s = this.g.s.set; this.input.mode = s.mode; this.input.reset(); this.snd.sfx = s.sfx; this.snd.music = s.music; this.snd.apply();
+    const s = this.g.s.set; setLang(s.lang); this.translate(); this.input.mode = s.mode; this.input.reset(); this.snd.sfx = s.sfx; this.snd.music = s.music; this.snd.apply();
     document.body.dataset.mode = s.mode; document.body.classList.toggle('lefty', s.lefty); for (const b of document.querySelectorAll<HTMLElement>('.mute')) { b.setAttribute('aria-pressed', String(!s.sfx && !s.music)); }
   }
-  private save() { this.g.sync(); if (!store(this.g.s)) this.toast('Penyimpanan browser tertutup, progres tidak tersimpan.', 'warn'); }
+  private backText() { $('p-r').textContent = this.back === 'play' ? T('Resume dive') : T('Back'); }
+  private langs() { return ([['en', 'English'], ['id', 'Bahasa Indonesia']] as const).map(([k, n]) => `<button data-a="lang" data-v="${k}" lang="${k}" aria-pressed="${lang() === k}">${n}</button>`).join(''); }
+  /** Menerapkan bahasa ke teks yang sudah ada di HTML. */
+  private translate() {
+    document.documentElement.lang = lang(); $('t-lang').innerHTML = this.langs();
+    for (const e of document.querySelectorAll<HTMLElement>('[data-t]')) e.textContent = T(e.dataset.t!);
+    for (const g of C.GADGETS) $(`gad-${g.key}`).setAttribute('aria-label', T(g.name));
+    for (const e of document.querySelectorAll<HTMLElement>('[data-l], #game, #pad, button[aria-label][data-a]')) { e.dataset.l ??= e.getAttribute('aria-label')!; e.setAttribute('aria-label', T(e.dataset.l)); }
+  }
+  private save() { this.g.sync(); if (!store(this.g.s)) this.toast(T('Browser storage is blocked, so progress is not being saved.'), 'warn'); }
 
   private back: 'title' | 'dock' | 'play' = 'play';
   act(a: string, v = '', el?: HTMLElement) {
     const g = this.g, s = g.s; this.snd.unlock(); if (!['up', 'gad'].includes(a)) this.snd.click();
     if (a !== 'sea' && a !== 'wipe') this.confirm = '';
     switch (a) {
-      case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', { stick: 'Geser jari di mana saja untuk bergerak.', dpad: 'Pakai tombol arah di bawah untuk bergerak.', tap: 'Sentuh di sekitar kapal untuk bergerak.' }[s.set.mode]); this.tip('dig', 'Tabrakkan bor ke blok untuk menggalinya.'); this.tip('home', 'Naik ke kapal induk untuk menjual harta dan mengisi oksigen.'); } break;
+      case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', { stick: T('Drag anywhere to move.'), dpad: T('Use the arrows below to move.'), tap: T('Touch around the sub to move.') }[s.set.mode]); this.tip('dig', T('Push your drill into a block to dig.')); this.tip('home', T('Return to the ship to sell treasure and refill oxygen.')); } break;
       case 'tab': this.tab = v as Tab; this.drawDock(); $('d-body').scrollTop = 0; break;
       case 'up': if (g.buy(v as C.UpKey)) { this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
       case 'gad': if (g.buyGad(v as C.GadKey)) { this.snd.coin(); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; this.save(); } else this.poor(el); break;
-      case 'claim': { const n = g.claim(+v); if (n) { this.snd.chest(); this.toast(`Hadiah kontrak +${fmt(n)} koin`, 'good'); this.drawDock(); this.save(); } break; }
+      case 'claim': { const n = g.claim(+v); if (n) { this.snd.chest(); this.toast(T('Job reward: +{0} coins', fmt(n)), 'good'); this.drawDock(); this.save(); } break; }
       case 'dive': this.open(''); g.leave(); break;
       case 'go': this.open(''); g.travel(+v); this.banner(+v); break;
-      case 'sea': if (this.confirm === 'sea') { this.confirm = ''; g.newSea(s.won); this.receipt = null; g.dock(); this.save(); this.toast('Perairan baru terbentang di bawahmu.', 'good'); } else { this.confirm = 'sea'; this.drawDock(); } break;
+      case 'sea': if (this.confirm === 'sea') { this.confirm = ''; g.newSea(s.won); this.receipt = null; g.dock(); this.save(); this.toast(T('New waters stretch out below you.'), 'good'); } else { this.confirm = 'sea'; this.drawDock(); } break;
       case 'stay': this.open(''); g.mode = 'play'; this.save(); break;
       case 'surface': { const fee = 40 * Math.round((g.p.cy - C.OFF) / C.ZONE); this.open(''); s.money = Math.max(0, s.money - fee); g.dock(); break; }
       case 'home': this.open(''); g.dock(); break;
-      case 'pause': this.back = g.mode === 'title' ? 'title' : g.mode === 'play' ? 'play' : 'dock'; if (g.mode === 'play') { g.mode = 'panel'; this.save(); } this.setHtml(); this.open('pause'); $('p-r').textContent = this.back === 'play' ? 'Lanjut menyelam' : 'Kembali'; break;
+      case 'pause': this.back = g.mode === 'title' ? 'title' : g.mode === 'play' ? 'play' : 'dock'; if (g.mode === 'play') { g.mode = 'panel'; this.save(); } this.setHtml(); this.open('pause'); this.backText(); break;
       case 'resume': if (this.back === 'title') this.title(); else if (this.back === 'dock') { this.open('dock'); this.drawDock(); this.preview(); } else { this.open(''); g.mode = 'play'; } break;
       case 'mode': s.set.mode = v as ControlMode; this.applySet(); this.setHtml(); this.save(); break;
       case 'set': { const k = v as 'sfx' | 'music' | 'vibe' | 'lefty'; s.set[k] = !s.set[k]; this.applySet(); this.setHtml(); this.save(); break; }
+      case 'lang': if (v !== 'en' && v !== 'id') break; s.set.lang = v; this.applySet(); this.save(); if (!$('pause').hidden) { this.setHtml(); this.backText(); } else this.title(); break;
       case 'mute': { const on = !(s.set.sfx || s.set.music); s.set.sfx = s.set.music = on; this.applySet(); this.save(); break; }
-      case 'full': (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).then(() => this.setHtml()).catch(() => this.toast('Layar penuh tidak diizinkan di sini.', 'warn')); break;
-      case 'copy': { this.save(); const t = $<HTMLTextAreaElement>('code'); t.value = encode(s); t.select(); (navigator.clipboard?.writeText(t.value) ?? Promise.reject()).then(() => this.toast('Kode simpanan tersalin.', 'good')).catch(() => this.toast('Tekan lama kodenya untuk menyalin.')); break; }
-      case 'load': { const n = decode($<HTMLTextAreaElement>('code').value); if (!n) { this.toast('Kode tidak dikenali.', 'warn'); break; } this.restart(n); this.toast('Progres dimuat.', 'good'); break; }
-      case 'wipe': if (this.confirm === 'wipe') this.restart(fresh()); else { this.confirm = 'wipe'; if (el) el.textContent = 'Yakin? Semua akan hilang. Ketuk lagi'; } break;
+      case 'full': (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).then(() => this.setHtml()).catch(() => this.toast(T('Full screen is not allowed here.'), 'warn')); break;
+      case 'copy': { this.save(); const t = $<HTMLTextAreaElement>('code'); t.value = encode(s); t.select(); (navigator.clipboard?.writeText(t.value) ?? Promise.reject()).then(() => this.toast(T('Save code copied.'), 'good')).catch(() => this.toast(T('Press and hold the code to copy it.'))); break; }
+      case 'load': { const n = decode($<HTMLTextAreaElement>('code').value); if (!n) { this.toast(T('That code was not recognized.'), 'warn'); break; } this.restart(n); this.toast(T('Progress loaded.'), 'good'); break; }
+      case 'wipe': if (this.confirm === 'wipe') { const n = fresh(); n.set = { ...s.set }; this.restart(n); } else { this.confirm = 'wipe'; if (el) el.textContent = T('Sure? Everything will be lost. Tap again'); } break;
     }
   }
   private restart(n: ReturnType<typeof fresh>) { this.last = {}; this.g.boot(n); this.g.mode = 'title'; this.applySet(); this.save(); this.title(); }
-  private poor(el?: HTMLElement) { this.snd.deny(); this.toast('Koin belum cukup.', 'warn'); if (el) { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); } }
+  private poor(el?: HTMLElement) { this.snd.deny(); this.toast(T('Not enough coins.'), 'warn'); if (el) { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); } }
 }
 let pvKey = 0; const pv = new Map<string, HTMLCanvasElement>();
 /** Ubin pratinjau punya cache sendiri supaya tidak menggusur cache ubin dunia. */

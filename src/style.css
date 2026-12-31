@@ -19,7 +19,7 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px so
 .bar{position:relative;height:24px;border-radius:8px;background:rgba(6,34,43,.78);overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 9px;font-size:13px;font-weight:800;text-shadow:0 1px 2px #06303b}
 .bar i{position:absolute;inset:3px;border-radius:5px;background:#17a3bd;transform-origin:left}.bar.hp{height:20px}.bar.hp i{background:#d9543c}.bar span,.bar b{position:relative}
 .bar.low{animation:bl .5s infinite alternate}@keyframes bl{to{box-shadow:0 0 0 3px #ff5a4e}}
-.nums{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;font-size:15px}.nums span{background:rgba(6,34,43,.78);border-radius:8px;padding:2px 9px;font-weight:700}.nums b{font-weight:900}.nums .full{background:#c93a24}
+.nums{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;font-size:15px}.nums span{background:rgba(6,34,43,.78);border-radius:8px;padding:2px 9px;font-weight:700}.nums b{font-weight:900}.nums u{text-decoration:none}.nums .full{background:#c93a24}
 #hud .bars,#hud .round{grid-row:1}#hud .nums{grid-row:2}#hud #fevw{grid-row:4}
 .round{pointer-events:auto;width:44px;height:44px;border-radius:12px;background:rgba(6,34,43,.78);display:grid;place-items:center;color:#fff}
 .round svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.mute .x{display:none}.mute[aria-pressed=true] .x{display:block}.mute[aria-pressed=true] .w{display:none}
@@ -79,3 +79,4 @@ summary{min-height:44px;line-height:44px;cursor:pointer}details p{font-size:14px
   #title{align-content:center;padding-block:10px;grid-template-columns:1fr 1fr}#title h1{font-size:92px}#toast{top:calc(110px + var(--t))}#d-pre{display:none}.tall header{padding-block:6px}.tall footer{padding-block:6px 10px}.big{min-height:46px}.show img{width:100px;height:100px}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}#banner.go{animation:ban 3s step-end!important}}
+.lang{display:grid;grid-template-columns:1fr 1fr;gap:8px}.lang button{min-height:44px;border-radius:13px;background:#d7ebe6;font-weight:800;font-size:15px;border:3px solid transparent}.lang [aria-pressed=true]{border-color:var(--red);background:#fff}
