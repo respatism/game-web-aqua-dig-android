@@ -13,7 +13,12 @@ export class Renderer {
 
   private ox = 0; private oy = 0;
   /** Titik layar (px CSS) ke koordinat petak dunia. */
-  toWorld(x: number, y: number) { return [(x * this.dpr - this.ox) / this.ts, (y * this.dpr - this.oy) / this.ts]; }
+  /** `ago` (ms): baca layar seperti saat pemain membidik, karena kamera sudah bergeser ketika jari akhirnya menyentuh. */
+  toWorld(x: number, y: number, ago = 0): [number, number] {
+    const t = performance.now() - ago, v = ago ? this.views.find(q => q[0] >= t) : undefined, [ox, oy] = v ? [v[1], v[2]] : [this.ox, this.oy];
+    return [(x * this.dpr - ox) / this.ts, (y * this.dpr - oy) / this.ts];
+  }
+  private views: [number, number, number][] = [];
 
   resize() {
     const w = innerWidth, h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr);
@@ -27,13 +32,13 @@ export class Renderer {
   draw(dt: number) {
     const { g, c, ts, vw, vh } = this, p = g.p, t = g.t, w = g.w, portrait = vh > vw;
     // Kamera
-    const ax = portrait ? .5 : .5, ay = g.mode === 'title' || p.y < 2 ? (portrait ? .5 : .56) : portrait ? .4 : .5;
-    const look = g.mode === 'play' ? .8 : 0, tx = p.x + .5 + C.DX[p.dir] * look, ty = p.y + .5 + C.DY[p.dir] * look, k = this.first ? 1 : 1 - Math.exp(-dt * (g.mode === 'rise' ? 14 : 7)); this.first = false;
+    const ax = portrait ? .5 : .5, ay = g.mode === 'title' || p.y < 2 ? (portrait ? .5 : .56) : portrait ? (vh / this.dpr < 700 ? .46 : .4) : .54;
+    const look = g.mode === 'play' && !g.input.aiming ? .8 : 0, tx = p.x + .5 + C.DX[p.dir] * look, ty = p.y + .5 + C.DY[p.dir] * look, k = this.first ? 1 : 1 - Math.exp(-dt * (g.mode === 'rise' ? 14 : 7)); this.first = false;
     this.camX += (tx - this.camX) * k; this.camY += (ty - ay * vh / ts - this.camY) * k;
     const half = vw / ts / 2; let cx = W <= half * 2 ? W / 2 : Math.max(half - .5, Math.min(W - half + .5, this.camX)); this.camX = W <= half * 2 ? this.camX : cx;
     const sh = g.shake * ts * .22, ox = Math.round(ax * vw - cx * ts + (Math.random() - .5) * sh), oy = Math.round(-this.camY * ts + (Math.random() - .5) * sh);
     const X = (x: number) => ox + x * ts, Y = (y: number) => oy + y * ts;
-    this.ox = ox; this.oy = oy;
+    this.ox = ox; this.oy = oy; this.views.push([performance.now(), ox, oy]); while (this.views.length > 40 || this.views[0][0] < performance.now() - 400) this.views.shift();
     const y0 = Math.floor(-oy / ts), y1 = Math.ceil((vh - oy) / ts), x0 = Math.floor(-ox / ts), x1 = Math.ceil((vw - ox) / ts);
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = true;
 

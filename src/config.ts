@@ -106,7 +106,11 @@ export const T_O2 = [50, 75, 105, 140, 185, 240];
 export const T_HP = [60, 90, 130, 180, 240, 320];
 export const T_SAFE = [66, 126, 186, 246, 296, 999]; // baris aman dari tekanan (dihitung dari dasar laut)
 export const T_CARGO = [8, 12, 18, 26, 36, 50];
-export const T_SPEED = [4.2, 5, 5.9, 6.9, 8, 9.5];
+export const T_SPEED = [4, 4.5, 5, 5.6, 6.2, 7];
+/** Pilihan pemain: santai, normal, cepat. Napas dan makhluk ikut melambat di mode santai supaya tetap adil. */
+export const PACE = [.8, 1, 1.35];
+/** Bonus mesin, kapal, dan modul saling mengali; di atas 6 petak/detik hasilnya diredam agar kapal tetap mudah diarahkan. */
+export const calmSpeed = (v: number) => v > 6 ? 6 + (v - 6) * .4 : v;
 export const T_LIGHT = [2.7, 3.4, 4.2, 5, 6, 7.5];
 
 export type GadKey = 'bomb' | 'buoy' | 'sonar' | 'shield' | 'can';

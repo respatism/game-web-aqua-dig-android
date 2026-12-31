@@ -14,7 +14,7 @@ export interface Save {
   seed: number; grid: string; cargo: number[];
   p: { x: number; y: number; hp: number; o2: number };
   tips: string[];
-  set: { mode: ControlMode; lang: Lang; lefty: boolean; sfx: boolean; music: boolean; vibe: boolean };
+  set: { mode: ControlMode; lang: Lang; lefty: boolean; sfx: boolean; music: boolean; vibe: boolean; pace: number };
 }
 const KEY = 'palung-save-v1';
 
@@ -26,7 +26,7 @@ export const fresh = (): Save => ({
   ship: 'goldfin', ships: { goldfin: 1, narwhal: 0, hermit: 0, manta: 0, lantern: 0, octo: 0 }, mods: {}, on: [], stat: { boss: 0, alpha: 0, kill: 0, fever: 0 }, seen: [],
   seed: (Math.random() * 1e9) | 0, grid: '', cargo: ORES.map(() => 0),
   p: { x: DOCKX, y: 1, hp: -1, o2: -1 }, tips: [],
-  set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true },
+  set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true, pace: 1 },
 });
 
 const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
@@ -59,6 +59,7 @@ export function sanitize(o: any): Save | null {
   if (o.set && typeof o.set === 'object') {
     if (['stick', 'dpad', 'tap'].includes(o.set.mode)) f.set.mode = o.set.mode;
     if (o.set.lang === 'id') f.set.lang = 'id';
+    if ([0, 1, 2].includes(o.set.pace)) f.set.pace = o.set.pace;
     for (const k of ['lefty', 'sfx', 'music', 'vibe'] as const) if (typeof o.set[k] === 'boolean') f.set[k] = o.set[k];
   }
   return f;

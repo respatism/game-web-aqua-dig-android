@@ -456,6 +456,10 @@ const ID: Record<string, string> = {
   "Manta": "Manta",
   "Octo": "Octo",
   "This sea is almost picked clean. Find new waters under Routes.": "Laut ini hampir terkuras. Cari perairan baru di tab Rute.",
+  "Ship speed": "Kecepatan kapal",
+  "Relaxed": "Santai",
+  "Fast": "Cepat",
+  "Normal": "Normal",
 };
 let cur: Lang = 'en';
 export const lang = () => cur;

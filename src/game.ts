@@ -38,7 +38,7 @@ export function statsOf(s: Save): Stats {
   const l = s.lv, q = C.shipOf(s.ship), mk = 1 + (Math.max(1, s.ships[s.ship]) - 1) * .1, pc = (id: C.ModId) => 1 + mod(s, id) / 100;
   return {
     power: C.T_DRILL[l.drill] * (1 + has(s, 'drill')) * q.power * mk * pc('abyss'), o2: Math.round(C.T_O2[l.oxy] * (1 + has(s, 'o2')) * q.o2 * mk), hp: Math.round(C.T_HP[l.hull] * (1 + has(s, 'hp')) * q.hp * mk),
-    safe: C.T_SAFE[l.hull], cap: Math.round((C.T_CARGO[l.cargo] + has(s, 'cargo')) * q.cap * mk * pc('press')), speed: C.T_SPEED[l.engine] * (1 + has(s, 'speed')) * q.speed * (1 + (mk - 1) / 2) * pc('turbo'),
+    safe: C.T_SAFE[l.hull], cap: Math.round((C.T_CARGO[l.cargo] + has(s, 'cargo')) * q.cap * mk * pc('press')), speed: C.calmSpeed(C.T_SPEED[l.engine] * (1 + has(s, 'speed')) * q.speed * (1 + (mk - 1) / 2) * pc('turbo')) * C.PACE[s.set.pace],
     light: C.T_LIGHT[l.lamp] * (1 + has(s, 'light')) * q.light * pc('eyes'), magnet: l.cargo >= 2 ? 2.2 : .75,
   };
 }
@@ -174,7 +174,7 @@ export class Game {
 
   /** Menuju titik dunia. Tap baru berarti pemain sudah melihat bahaya di sekitar, jadi makhluk yang sudah dekat tidak menghentikan kapal lagi. */
   goTo(wx: number, wy: number, fresh: boolean) {
-    if (this.mode !== 'play' || (fresh && this.onShip(wx, wy))) return; // ketukan di kapal sendiri memakai skill
+    if (this.mode !== 'play') return;
     const p = this.p; let x = Math.max(0, Math.min(W - 1, Math.floor(wx))), y = Math.max(0, Math.min(H - 1, Math.floor(wy)));
     if (fresh) {
       this.halted = false; this.calm = new Set(this.creatures.filter(c => Math.hypot(c.x - p.x, c.y - p.y) < 5));
@@ -590,10 +590,10 @@ export class Game {
     const p = this.p, st = this.st, lv = this.s.lv;
     if (p.cy <= 1) p.o2 = Math.min(st.o2, p.o2 + dt * 30);
     else {
-      let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
+      const ease = .9 * Math.min(1, C.PACE[this.s.set.pace]); let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
       if (this.season === 1) r *= 1.18;
       if (p.slip > 0 && this.markNow >= 3) r = 0;
-      p.o2 -= dt * r;
+      p.o2 -= dt * r * ease;
     }
     if (mod(this.s, 'patch') && this.t - this.tHurt > 5 && p.o2 > 0 && !this.crushed && p.hp > 0) p.hp = Math.min(st.hp, p.hp + dt * st.hp * mod(this.s, 'patch') / 100);
     if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', T('Oxygen is low! Find a bubble or use the buoy.')); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
@@ -710,7 +710,7 @@ export class Game {
       const seen = d < (c.d === C.BOSS ? 14 : (c.d.beh === 'hunt' ? 7 : 6) + (this.night ? 2 : 0)) && p.cy >= OFF && p.slip <= 0 && c.stun <= 0;
       c.mad = c.d.beh === 'patrol' ? seen && Math.abs(dy) < .6 && this.clearRow(c.cx, p.cx, c.cy) : c.d.beh !== 'drift' && seen;
       if (!c.moving && c.wait <= 0 && c.stun <= 0) this.think(c, dx, dy);
-      if (c.moving && c.stun <= 0) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1) * (this.night ? 1.12 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
+      if (c.moving && c.stun <= 0) { c.k += dt * c.d.spd * .92 * Math.min(1, C.PACE[this.s.set.pace]) * (c.mad ? 1.45 : 1) * (this.night ? 1.12 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
       c.x = c.ox + (c.cx - c.ox) * c.k; c.y = c.oy + (c.cy - c.oy) * c.k;
       // Bor adalah senjata: makhluk di depan mata bor terluka
       const front = dir >= 0 && dir === p.dir && (dx * -DX[dir] + dy * -DY[dir]) > .15 && Math.abs(dx * DY[dir]) + Math.abs(dy * DX[dir]) < .6;

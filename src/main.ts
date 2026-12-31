@@ -16,7 +16,7 @@ const game = new Game(load() ?? fresh(), input, snd, {
 });
 ui.bind(game); ui.title();
 const r = new Renderer(cv, game);
-input.onPoint = (x, y, fresh) => { const [wx, wy] = r.toWorld(x, y); game.goTo(wx, wy, fresh); };
+input.onPoint = (x, y, fresh) => { if (fresh && game.onShip(...r.toWorld(x, y))) return; const [wx, wy] = r.toWorld(x, y, fresh ? 110 : 0); game.goTo(wx, wy, fresh); };
 input.onTap = (x, y) => { const [wx, wy] = r.toWorld(x, y); if (game.onShip(wx, wy)) game.cast(); };
 r.resize(); addEventListener('resize', () => { r.resize(); input.reset(); });
 if (new URLSearchParams(location.search).has('debug')) (window as any).palung = { game, ui, input, r };

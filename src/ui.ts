@@ -13,6 +13,7 @@ const fmt = (n: number) => Math.round(n).toLocaleString(loc());
 const dec = (n: number, d = 1) => n.toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const short = (n: number) => n < 1e5 ? fmt(n) : n < 1e6 ? dec(n / 1e3, 0) + T('K') : dec(n / 1e6, n < 1e7 ? 2 : 1) + T('M');
 const coin = '<i class="coin"></i>';
+interface Note { m: string; h: string; k: string; col: string }
 type Tab = 'up' | 'ship' | 'lab' | 'gad' | 'mus' | 'con' | 'map';
 
 export class UI {
@@ -51,7 +52,7 @@ export class UI {
   hud(dt: number) {
     const g = this.g, p = g.p, on = g.mode === 'play' || g.mode === 'rise';
     this.cls('hud', 'on', on); this.cls('ctl', 'on', on);
-    if ((this.toastT -= dt) <= 0) this.cls('toast', 'on', false);
+    if ((this.toastT -= dt) <= 0) { const n = this.notes.shift(); if (n) this.show(n); else this.cls('toast', 'on', false); }
     if ((this.tipT -= dt) <= 0) { const n = on ? this.tips.shift() : undefined; if (n) { this.put('tip', n); this.cls('tip', 'on', true); this.tipT = 5; } else { this.cls('tip', 'on', false); this.tipT = 0; } }
     if (!on) return;
     this.bar('o2', p.o2 / g.st.o2); this.put('o2n', String(Math.ceil(p.o2))); this.cls('o2w', 'low', p.o2 < g.st.o2 * .25);
@@ -63,16 +64,24 @@ export class UI {
     this.cls('home', 'go', !!g.goal?.home);
     for (const d of C.GADGETS) { const b = $(`gad-${d.key}`).lastElementChild as HTMLElement, n = String(g.s.gad[d.key]); if (b.textContent !== n) { b.textContent = n; b.parentElement!.classList.toggle('off', n === '0'); } }
   }
-  toast(m: string, kind = 'info') { const t = $('toast'); t.textContent = m; t.dataset.k = kind; this.cls('toast', 'on', true); this.toastT = 2.8; }
+  /** Semua kabar memakai satu tempat di bawah HUD dan bergantian, supaya tidak pernah bertumpuk menutupi kapal. */
+  private notes: Note[] = []; private now = '';
+  private show(n: Note) { const t = $('toast'), b = document.createElement('b'); this.now = n.m + n.h; b.textContent = n.m; b.style.color = n.col; t.replaceChildren(b, n.h && ' ' + n.h); t.dataset.k = n.k; this.cls('toast', 'on', true); this.toastT = n.h ? 3 : 2.2; }
+  private note(n: Note) {
+    if (this.toastT > 0 && this.now === n.m + n.h) return void (this.toastT = 2.2);
+    if (this.toastT <= 0 || n.k === 'warn' || !this.input.enabled) return this.show(n); // bahaya menyela antrean
+    if (!this.notes.some(q => q.m === n.m)) { this.notes.push(n); if (this.notes.length > 3) this.notes.shift(); }
+  }
+  toast(m: string, kind = 'info') { this.note({ m, h: '', k: kind, col: '' }); }
   tip(id: string, m: string) { if (this.g.s.tips.includes(id)) return; this.g.s.tips.push(id); this.tips.push(m); }
   banner(b: number) { const z = C.BIOMES[b]; this.sky(z.name, z.hint, z.accent); }
-  /** Judul besar di tengah layar: bioma, musim, malam. */
-  sky(title: string, hint: string, col: string) { const e = $('banner'); e.innerHTML = `<b>${T(title)}</b><span>${T(hint)}</span>`; e.style.setProperty('--c', col); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+  /** Kabar berjudul: bioma, musim, malam, kapal baru. */
+  sky(title: string, hint: string, col: string) { this.note({ m: T(title), h: T(hint), k: 'info', col }); }
 
   private skyName() { const s = this.g.s; return T('{0}, day {1} of {2}', T(C.SEASONS[this.g.season].name), Math.floor(s.clock / C.DAY) % C.SEASON_DAYS + 1, C.SEASON_DAYS) + ' · ' + (this.g.night ? T('Night') : T('Daytime')); }
 
   // ---------- Panel ----------
-  private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; if (id) this.input.reset(); this.confirm = ''; }
+  private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; $('toast').classList.toggle('low', !!id); if (id) this.input.reset(); this.confirm = ''; }
   title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
   dock(r: Receipt) { this.receipt = r; if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('This sea is almost picked clean. Find new waters under Routes.'), 'good'); }
   private drawDock() {
@@ -178,7 +187,7 @@ export class UI {
   private setHtml() {
     const s = this.g.s.set, m: [ControlMode, string, string][] = [['stick', T('Joystick'), T('Touch and drag anywhere')], ['dpad', T('D-pad'), T('Four big buttons below')], ['tap', T('Tap to go'), T('The sub drives to that spot')]];
     const sw = (k: string, n: string) => `<button class="sw" role="switch" aria-checked="${(s as any)[k]}" data-a="set" data-v="${k}">${n}<i></i></button>`;
-    $('p-b').innerHTML = `<h3>${T('Language')}</h3><div class="lang">${this.langs()}</div><h3>${T('Controls')}</h3>${this.pc ? this.keysHtml() : `<div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div>`}<div class="sws">${sw('sfx', T('Sound effects'))}${sw('music', T('Music'))}${this.pc ? '' : sw('vibe', T('Vibration')) + sw('lefty', T('D-pad on the right'))}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? T('Exit full screen') : T('Full screen')}</button>` : ''}
+    $('p-b').innerHTML = `<h3>${T('Language')}</h3><div class="lang">${this.langs()}</div><h3>${T('Controls')}</h3>${this.pc ? this.keysHtml() : `<div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div>`}<h3>${T('Ship speed')}</h3><div class="modes">${[T('Relaxed'), T('Normal'), T('Fast')].map((n, i) => `<button data-a="pace" data-v="${i}" aria-pressed="${s.pace === i}"><b>${n}</b></button>`).join('')}</div><div class="sws">${sw('sfx', T('Sound effects'))}${sw('music', T('Music'))}${this.pc ? '' : sw('vibe', T('Vibration')) + sw('lefty', T('D-pad on the right'))}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? T('Exit full screen') : T('Full screen')}</button>` : ''}
     <details><summary>${T('Move or erase progress')}</summary><p>${T('Copy this code to continue on another device or address. To load, paste a code and tap Load code.')}</p><textarea id="code" rows="3" spellcheck="false" aria-label="${T('Save code')}"></textarea><div class="two"><button class="alt" data-a="copy">${T('Copy code')}</button><button class="alt" data-a="load">${T('Load code')}</button></div><button class="alt danger" data-a="wipe">${T('Erase all progress')}</button></details>`;
   }
   applySet() {
@@ -223,6 +232,7 @@ export class UI {
       case 'pause': this.back = g.mode === 'title' ? 'title' : g.mode === 'play' ? 'play' : 'dock'; if (g.mode === 'play') { g.mode = 'panel'; this.save(); } this.setHtml(); this.open('pause'); this.backText(); break;
       case 'resume': if (this.back === 'title') this.title(); else if (this.back === 'dock') { this.open('dock'); this.drawDock(); this.preview(); } else { this.open(''); g.mode = 'play'; } break;
       case 'mode': s.set.mode = v as ControlMode; this.applySet(); this.setHtml(); this.save(); break;
+      case 'pace': s.set.pace = +v; g.restat(); this.setHtml(); this.save(); break;
       case 'set': { const k = v as 'sfx' | 'music' | 'vibe' | 'lefty'; s.set[k] = !s.set[k]; this.applySet(); this.setHtml(); this.save(); break; }
       case 'lang': if (v !== 'en' && v !== 'id') break; s.set.lang = v; this.applySet(); this.save(); if (!$('pause').hidden) { this.setHtml(); this.backText(); } else this.title(); break;
       case 'mute': { const on = !(s.set.sfx || s.set.music); s.set.sfx = s.set.music = on; this.applySet(); this.save(); break; }
