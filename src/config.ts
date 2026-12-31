@@ -8,7 +8,7 @@ export const DOCKX = 11;
 export const M = 2;             // 1 petak = 2 meter
 
 export const EMPTY = 0, SOFT = 1, MED = 2, HARD = 3, BOULDER = 4, MAGMA = 5, MINE = 6, CHEST = 7,
-  RELIC = 8, BUBBLE = 9, VENT = 10, BEDROCK = 11, STATION = 12, HEART = 13, ORE = 20;
+  RELIC = 8, BUBBLE = 9, VENT = 10, BEDROCK = 11, STATION = 12, HEART = 13, KELP = 14, ICE = 15, ORE = 20;
 
 export const biomeAt = (y: number) => Math.max(0, Math.min(ZONES - 1, Math.floor((y - OFF) / ZONE)));
 export const depthM = (y: number) => Math.max(0, Math.round((y - OFF + 1) * M));
@@ -46,7 +46,26 @@ export const ORES: Ore[] = [
   { name: 'Orichalcum', val: 1200, col: '#ffb02e', shape: 'ingot', cat: 'logam' },
   { name: 'Ancient Tablet', val: 1700, col: '#a8f0c0', shape: 'tablet', cat: 'artefak' },
   { name: 'Tear of the Gods', val: 2800, col: '#8ff4ff', shape: 'tear', cat: 'permata' },
+  { name: 'Moon Pearl', val: 40, col: '#cfe8ff', shape: 'moon', cat: 'laut' }, // hanya muncul malam, nilainya mengikuti kedalaman terbaik
 ];
+export const MOON = 15;
+export const MOON_VAL = [40, 120, 320, 850, 2200];
+
+// ---------- Waktu ----------
+export const DAY = 210;          // detik bermain per hari
+export const SEASON_DAYS = 2;
+export const NIGHT0 = .58, NIGHT1 = .97; // bagian hari yang dihitung malam
+export interface Season { name: string; bad: string; good: string; col: string }
+export const SEASONS: Season[] = [
+  { name: 'Spring', bad: 'Kelp grows back into your tunnels.', good: 'Twice the air bubbles.', col: '#8ff08a' },
+  { name: 'Summer', bad: 'Oxygen drains faster, geysers erupt more often.', good: 'All sale prices +15%.', col: '#ffd95c' },
+  { name: 'Autumn', bad: 'Quakes shake rocks loose. Currents hit harder.', good: 'Chests hold 60% more.', col: '#ff9d4d' },
+  { name: 'Winter', bad: 'The surface freezes over. Drill out to get home.', good: 'Gems sell for 25% more.', col: '#c4f0ff' },
+];
+export const seasonAt = (clock: number) => Math.floor(clock / (DAY * SEASON_DAYS)) % 4;
+export const isNight = (clock: number) => { const k = clock % DAY / DAY; return k >= NIGHT0 && k < NIGHT1; };
+/** 0 = siang penuh, 1 = malam penuh, dengan senja dan fajar yang halus. */
+export const nightness = (clock: number) => { const k = clock % DAY / DAY; return Math.max(0, Math.min(1, k < .8 ? (k - NIGHT0 + .06) / .1 : (1 - k) / .06)); };
 
 export type UpKey = 'drill' | 'oxy' | 'hull' | 'cargo' | 'engine' | 'lamp';
 export interface Upgrade { key: UpKey; name: string; tiers: string[]; perks: string[]; cost: number[] }
@@ -122,7 +141,7 @@ export const RELICS: Relic[] = [
 ];
 
 export type Beh = 'drift' | 'patrol' | 'hunt' | 'worm';
-export interface CreatureDef { key: string; name: string; hp: number; dmg: number; spd: number; beh: Beh; zones: number[]; coin: number }
+export interface CreatureDef { key: string; name: string; hp: number; dmg: number; spd: number; beh: Beh; zones: number[]; coin: number; night?: boolean }
 export const CREATURES: CreatureDef[] = [
   { key: 'jelly', name: 'Jellyfish', hp: .5, dmg: 9, spd: .9, beh: 'drift', zones: [0, 0, 2], coin: 8 },
   { key: 'fish', name: 'Razorfish', hp: .7, dmg: 13, spd: 2.1, beh: 'patrol', zones: [0, 1], coin: 14 },
@@ -130,5 +149,8 @@ export const CREATURES: CreatureDef[] = [
   { key: 'crab', name: 'Crystal Crab', hp: 1.6, dmg: 17, spd: 1.2, beh: 'patrol', zones: [2, 2, 3], coin: 26 },
   { key: 'worm', name: 'Ember Worm', hp: 1.5, dmg: 20, spd: 1.25, beh: 'worm', zones: [3, 3], coin: 34 },
   { key: 'angler', name: 'Anglerfish', hp: 1.4, dmg: 24, spd: 2.6, beh: 'hunt', zones: [4, 4], coin: 40 },
+  { key: 'squid', name: 'Ink Phantom', hp: .9, dmg: 11, spd: 2.2, beh: 'hunt', zones: [0, 1, 1, 2, 2, 3, 4], coin: 30, night: true },
 ];
+/** Pemburu besar, muncul sekali tiap malam. */
+export const BOSS: CreatureDef = { key: 'maw', name: 'Nightmaw', hp: 4.2, dmg: 22, spd: 2.1, beh: 'worm', zones: [], coin: 170, night: true };
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // atas, kanan, bawah, kiri

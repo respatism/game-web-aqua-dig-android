@@ -10,7 +10,7 @@ const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
 const pick = <T,>(a: T[]) => a[(Math.random() * a.length) | 0];
 export const OPP = [2, 3, 0, 1];
 
-export interface Creature { d: C.CreatureDef; x: number; y: number; cx: number; cy: number; ox: number; oy: number; k: number; moving: boolean; dir: number; hp: number; max: number; hit: number; mad: boolean; wait: number; t: number }
+export interface Creature { d: C.CreatureDef; x: number; y: number; cx: number; cy: number; ox: number; oy: number; k: number; moving: boolean; dir: number; hp: number; max: number; hit: number; mad: boolean; wait: number; t: number; alpha: boolean }
 export interface Fall { x: number; y: number; wait: number; done?: boolean }
 export interface Bomb { x: number; y: number; t: number; max: number; r: number; mine: boolean }
 export interface Item { x: number; y: number; t: number; vx: number; vy: number }
@@ -23,7 +23,7 @@ export interface Hooks {
   toast(msg: string, kind?: 'info' | 'warn' | 'good'): void;
   tip(id: string, msg: string): void;
   dock(r: Receipt): void; station(b: number, r: Receipt, first: boolean): void;
-  relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; save(): void;
+  relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; sky(title: string, hint: string, col: string): void; save(): void;
 }
 
 export const has = (s: Save, k: C.BonusKey) => s.relics.reduce((a, id) => a + (C.RELICS[id].k === k ? C.RELICS[id].v : 0), 0);
@@ -37,11 +37,13 @@ export function statsOf(s: Save): Stats {
   };
 }
 export function price(s: Save, ore: number) {
-  const o = C.ORES[ore]; let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5;
+  const o = C.ORES[ore], se = C.seasonAt(s.clock); let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5;
+  if (se === 1) m *= 1.15;
+  if (se === 3 && o.cat === 'permata') m *= 1.25;
   if ((o.cat === 'laut' || o.cat === 'logam') && s.lv.cargo >= 3) m *= 1.2;
   if (o.cat === 'permata') m *= (s.lv.cargo >= 4 ? 1.25 : 1) * (1 + has(s, 'gem'));
   if (o.cat === 'artefak' && s.lv.cargo >= 5) m *= 1.6;
-  return Math.round(o.val * m);
+  return Math.round((ore === C.MOON ? C.MOON_VAL[Math.min(4, Math.floor(s.best / C.M / C.ZONE))] : o.val) * m);
 }
 
 export class Game {
@@ -53,6 +55,9 @@ export class Game {
   combo = 0; comboT = 0; fever = 0; feverT = 0; shake = 0; hurtFlash = 0; riseT = 0;
   private dig = { x: -1, y: -1, k: 0 };
   private tSpawn = 0; private tScan = 0; private tLow = 0; private tClank = 0; private tBub = 0; private tPart = 0; private tSave = 0; private lastBiome = -1; private shown = 0;
+  private tKelp = 0; private tQuake = 0; private tIce = 0; private tMoon = 0; private wasNight = false; private wasSeason = -1; private bossDay = -1; ink = 0;
+  get season() { return C.seasonAt(this.s.clock); }
+  get night() { return C.isNight(this.s.clock); }
   get dig0() { return this.dig; }
 
   constructor(public s: Save, public input: Input, public snd: Sound, public hk: Hooks) { this.boot(s); }
@@ -67,6 +72,7 @@ export class Game {
     const p = this.p;
     p.hp = s.p.hp > 0 ? Math.min(s.p.hp, this.st.hp) : this.st.hp; p.o2 = s.p.o2 > 0 ? Math.min(s.p.o2, this.st.o2) : this.st.o2;
     if (this.w.solid(s.p.x, s.p.y)) this.place(DOCKX, 0); else this.place(s.p.x, s.p.y);
+    this.wasNight = this.night; this.wasSeason = this.season; this.dress(); this.ink = 0; this.bossDay = -1;
     this.lastBiome = s.p.y >= OFF ? C.biomeAt(s.p.y) : -1;
   }
   restat() { this.st = statsOf(this.s); }
@@ -80,12 +86,66 @@ export class Game {
   get zone() { return C.biomeAt(this.p.cy); }
   get grade() { return C.GRADE[this.zone] * (1 + this.s.tier * .3); }
 
+  // ---------- Siang, malam, musim ----------
+  /** Menyesuaikan dunia dengan musim: es hanya di musim dingin, rumput laut hanya di musim semi. */
+  private dress() {
+    const g = this.w.g, se = this.season;
+    for (let i = 0; i < g.length; i++) if ((g[i] === C.ICE && se !== 3) || (g[i] === C.KELP && se !== 0)) g[i] = C.EMPTY;
+    if (se === 3) this.freeze(0);
+  }
+  private freeze(gap: number) { for (let y = 2; y <= 3; y++) for (let x = 0; x < W; x++) if (Math.abs(x - this.p.cx) + Math.abs(y - this.p.cy) > gap && !(x === this.p.ox && y === this.p.oy)) this.w.set(x, y, C.ICE); }
+  /** Istirahat di dermaga: lompat ke pagi berikutnya atau ke malam. */
+  rest(toNight: boolean) {
+    const s = this.s, d = Math.floor(s.clock / C.DAY), k = s.clock % C.DAY / C.DAY;
+    s.clock = toNight ? (d + (k < C.NIGHT0 ? 0 : 1) + C.NIGHT0 + .01) * C.DAY : (d + 1) * C.DAY + 1;
+    this.wasNight = this.night; this.wasSeason = this.season; this.dress(); this.sync();
+  }
+  private updateSky(dt: number) {
+    const s = this.s, p = this.p, w = this.w; s.clock += dt; this.ink = Math.max(0, this.ink - dt);
+    const night = this.night, se = this.season;
+    if (se !== this.wasSeason) { this.wasSeason = se; this.dress(); const q = C.SEASONS[se]; this.hk.sky(q.name, q.bad, q.col); this.snd.chest(); }
+    if (night !== this.wasNight) {
+      this.wasNight = night;
+      if (night) { this.hk.sky('Nightfall', 'Fiercer creatures, double bounties, moon pearls.', '#a9c4ff'); this.snd.night(); }
+      else { this.creatures = this.creatures.filter(c => !c.d.night); this.items = this.items.filter(i => i.t !== C.MOON); this.hk.sky('Daybreak', 'The night creatures slip away.', '#ffe08a'); this.snd.chest(); }
+    }
+    if (se === 3 && (this.tIce += dt) > 5) { this.tIce = 0; this.freeze(2); }
+    if (p.cy < OFF + 3) return;
+    if (se === 0 && (this.tKelp += dt) > 1.8) { // tumbuh hanya di terowongan galian, agak jauh dari kapal
+      this.tKelp = 0; const c: number[][] = [];
+      for (let y = Math.max(OFF + 1, p.cy - 14); y < Math.min(H, p.cy + 12); y++) for (let x = 0; x < W; x++) if (w.get(x, y) === C.EMPTY && !w.nat[y * W + x] && Math.hypot(x - p.x, y - p.y) > 3.5 && !this.creatures.some(q => (q.cx === x && q.cy === y) || (q.ox === x && q.oy === y))) c.push([x, y]);
+      if (c.length > 6) { const [x, y] = pick(c); w.set(x, y, C.KELP); this.hk.tip('kelp', T('Spring kelp is closing your tunnels. Allow extra air for the way back.')); }
+    }
+    if (se === 2 && (this.tQuake += dt) > 30) { this.tQuake = rnd(9); this.quake(); }
+    if (night) {
+      if ((this.tMoon += dt) > 8) { this.tMoon = 0; if (this.items.filter(i => i.t === C.MOON).length < 4) this.spot(3.5, 9, (x, y) => { this.items.push({ x, y, t: C.MOON, vx: 0, vy: 0 }); this.hk.tip('moon', T('A moon pearl is glowing nearby. Grab it before dawn!')); }); }
+      const d = Math.floor(s.clock / C.DAY), k = s.clock % C.DAY / C.DAY;
+      if (this.bossDay !== d && k > .68 && k < .88 && p.cy > OFF + 8 && s.best > 40) this.spot(7, 11, (x, y) => { this.bossDay = d; this.creatures.push(this.spawnOf(C.BOSS, x, y)); this.hk.sky('Nightmaw', 'It has your scent. Fight it or run.', '#ff7d7d'); this.snd.night(); this.vibe([80, 60, 160]); });
+    }
+  }
+  /** Mencari petak kosong acak pada jarak tertentu dari kapal. */
+  private spot(min: number, max: number, use: (x: number, y: number) => void) {
+    const p = this.p;
+    for (let i = 0; i < 50; i++) { const x = (Math.random() * W) | 0, y = p.cy + Math.round(rnd(max, -max)), d = Math.hypot(x - p.x, y - p.y); if (y >= OFF + 2 && d >= min && d <= max && this.w.get(x, y) === C.EMPTY && !this.w.current(x, y)) return use(x, y); }
+  }
+  private quake() {
+    const p = this.p, w = this.w, c: number[][] = [];
+    for (let y = Math.max(OFF + 1, p.cy - 7); y <= p.cy + 3; y++) for (let x = Math.max(0, p.cx - 5); x <= Math.min(W - 1, p.cx + 5); x++) { const t = w.get(x, y); if ((t === C.SOFT || t === C.MED) && w.get(x, y + 1) === C.EMPTY && w.get(x, y + 2) !== C.STATION) c.push([x, y]); }
+    this.shake = 1; this.snd.rumble(); this.snd.boom(); this.vibe([60, 40, 120]); this.hk.toast(T('Quake! Rocks are coming down.'), 'warn');
+    for (let i = 0; i < 6 && c.length; i++) { const [x, y] = c.splice((Math.random() * c.length) | 0, 1)[0]; w.set(x, y, C.BOULDER); this.chips(x, y + .5, this.colOf(C.SOFT, y), 5); }
+  }
+  private spawnOf(d: C.CreatureDef, x: number, y: number, alpha = false): Creature {
+    const hp = d.hp * C.GRADE[C.biomeAt(y)] * (1 + this.s.tier * .3) * (this.night && d !== C.BOSS ? 1.2 : 1) * (alpha ? 2 : 1);
+    return { d, x, y, cx: x, cy: y, ox: x, oy: y, k: 1, moving: false, dir: d.beh === 'drift' ? pick([0, 2]) : pick([1, 3]), hp, max: hp, hit: 0, mad: false, wait: 0, t: rnd(9), alpha };
+  }
+
   // ---------- Kontrak ----------
   newContract(): Contract {
     const s = this.s, b = Math.min(4, Math.max(0, Math.floor((s.best / C.M) / C.ZONE))), used = s.contracts.map(c => c.kind);
     const kind = pick((['ore', 'ore', 'chest', 'fever', 'kill', 'depth'] as const).filter(k => k === 'ore' || (!used.includes(k) && (k !== 'depth' || s.best < C.ZONE * C.ZONES * C.M - 60))));
     const base = [90, 380, 1300, 4200, 12000][b] * (1 + s.tier * .5);
     if (kind === 'depth') { const need = Math.min(C.ZONE * C.ZONES * C.M - 6, Math.ceil((s.best + rnd(50, 25)) / 5) * 5); return { kind, arg: 0, need, have: 0, pay: Math.round(base * 1.2) }; }
+    if (kind === 'ore' && s.best > 60 && Math.random() < .22 && !s.contracts.some(c => c.arg === C.MOON)) return { kind, arg: C.MOON, need: 3, have: 0, pay: Math.round(C.MOON_VAL[b] * 5) };
     if (kind === 'ore') { const arg = b * 3 + pick([0, 0, 1, 1, 2]), need = [6, 4, 2][arg % 3] + (Math.random() * 3 | 0); return { kind, arg, need, have: 0, pay: Math.round(C.ORES[arg].val * need * 1.1 / 5) * 5 + 30 }; }
     return { kind, arg: 0, need: kind === 'chest' ? 3 : kind === 'fever' ? 2 : 4 + b, have: 0, pay: Math.round(base) };
   }
@@ -168,7 +228,7 @@ export class Game {
     const p = this.p;
     p.inv = Math.max(0, p.inv - dt); p.shield = Math.max(0, p.shield - dt); p.sonar = Math.max(0, p.sonar - dt);
     p.drilling = Math.max(0, p.drilling - dt * 6); p.push = false;
-    this.input.update(dt); this.move(dt);
+    this.updateSky(dt); this.input.update(dt); this.move(dt);
     if (this.mode !== 'play') return;
     p.x = p.ox + (p.cx - p.ox) * p.k; p.y = p.oy + (p.cy - p.oy) * p.k;
     this.snd.drill(p.push, this.s.lv.drill, this.feverT > 0 ? 1 : p.load);
@@ -194,8 +254,8 @@ export class Game {
         const md = this.dirOf(p.cx - p.ox, p.cy - p.oy);
         if (d === OPP[md] && !this.w.solid(p.ox, p.oy)) { [p.cx, p.ox] = [p.ox, p.cx];[p.cy, p.oy] = [p.oy, p.cy]; p.k = 1 - p.k; this.face(d); }
         const dir = this.dirOf(p.cx - p.ox, p.cy - p.oy);
-        let v = this.st.speed; const cu = this.w.current(p.cx, p.cy);
-        if (cu && (dir === 1 || dir === 3)) { const along = (dir === 1 ? 1 : -1) === cu; v *= along ? 1.7 : this.s.lv.engine >= 2 ? 1 : .42; }
+        let v = this.st.speed * (this.season === 3 ? .92 : 1); const cu = this.w.current(p.cx, p.cy);
+        if (cu && (dir === 1 || dir === 3)) { const along = (dir === 1 ? 1 : -1) === cu; v *= along ? (this.season === 2 ? 2.1 : 1.7) : this.s.lv.engine >= 2 ? (this.season === 2 ? .75 : 1) : this.season === 2 ? .3 : .42; }
         if (d < 0 && cu) v = Math.min(v, 2);
         if (dir === 0 && this.s.lv.engine >= 4) v *= 1.5;
         if (this.feverT > 0) v *= 1.15;
@@ -243,6 +303,8 @@ export class Game {
   }
 
   private hardness(t: number, y: number) {
+    if (t === C.ICE) return this.st.power * .5; // selalu sekitar setengah detik, apa pun bornya
+    if (t === C.KELP) return C.GRADE[C.biomeAt(y)] * .13;
     const b = t >= C.ORE ? Math.max(C.biomeAt(y), Math.floor((t - C.ORE) / 3)) : C.biomeAt(y), g = C.GRADE[b];
     return g * (t === C.SOFT ? .24 : t === C.HARD ? 1.3 : t === C.VENT ? 1.2 : t === C.BOULDER ? 1 : t === C.RELIC ? 2.2 : t === C.HEART ? 5 : t === C.MINE ? .3 : t === C.CHEST ? .7 : t === C.MAGMA ? .5 : .48);
   }
@@ -274,7 +336,7 @@ export class Game {
     const lv = this.s.lv.drill, cols = this.feverT > 0 ? ['#fff', '#ffe45c', '#ff9d2e'] : [['#ffb36b'], ['#ffe9a8', '#ffb347'], ['#d8f0ff', '#8fd0ff'], ['#fff', '#9ffcff'], ['#ff8cf0', '#ffd0fb'], ['#b9ff9e', '#ffe27a']][lv];
     for (let i = 0; i < n; i++) this.part({ x, y, vx: -DX[d] * rnd(5, 1) + rnd(4, -4), vy: -DY[d] * rnd(5, 1) + rnd(4, -4), kind: 'spark', col: pick(cols), s: rnd(.09, .04), life: rnd(.35, .15) });
   }
-  colOf(t: number, y: number) { const b = C.BIOMES[C.biomeAt(y)]; return t >= C.ORE ? C.ORES[t - C.ORE].col : t === C.HARD || t === C.VENT ? b.hard : t === C.MAGMA ? '#ff8a2e' : t === C.SOFT ? b.soft : b.med; }
+  colOf(t: number, y: number) { const b = C.BIOMES[C.biomeAt(y)]; return t >= C.ORE ? C.ORES[t - C.ORE].col : t === C.HARD || t === C.VENT ? b.hard : t === C.MAGMA ? '#ff8a2e' : t === C.KELP ? '#58c06a' : t === C.ICE ? '#d8f6ff' : t === C.SOFT ? b.soft : b.med; }
 
   breakTile(x: number, y: number, mine: boolean) {
     const t = this.w.get(x, y), w = this.w; if (t === C.EMPTY || t === C.BEDROCK || t === C.STATION || (t === C.HEART && !mine)) return;
@@ -284,7 +346,7 @@ export class Game {
     if (mine) { this.snd.crack(t === C.HARD || t === C.BOULDER); if (t !== C.SOFT) this.shake = Math.max(this.shake, .12); }
     if (t >= C.ORE) this.treasure(t - C.ORE, x, y, mine);
     else if (t === C.CHEST) {
-      const b = C.biomeAt(y), c = Math.round([45, 170, 520, 1500, 4200][b] * rnd(1.4, .7) * (1 + has(this.s, 'chest')) * (1 + this.s.tier * .5));
+      const b = C.biomeAt(y), c = Math.round([45, 170, 520, 1500, 4200][b] * rnd(1.4, .7) * (1 + has(this.s, 'chest')) * (this.season === 2 ? 1.6 : 1) * (1 + this.s.tier * .5));
       this.money(c); this.snd.chest(); this.text(x, y - .4, `+${c}`, '#ffe45c', true); this.event('chest', 1); this.chain(11); this.ring(x, y, '#ffe45c', 1.6);
       for (let i = 0; i < 12; i++) this.part({ x, y, vx: rnd(3, -3), vy: rnd(-1, -5), kind: 'spark', col: '#ffd23f', s: .1, life: .7 });
       if (Math.random() < .35) { const g = pick(C.GADGETS); if (this.s.gad[g.key] < C.GAD_MAX) { this.s.gad[g.key]++; this.hk.toast(T('The chest held: {0}!', T(g.name)), 'good'); } }
@@ -335,6 +397,7 @@ export class Game {
     if (p.cy <= 1) p.o2 = Math.min(st.o2, p.o2 + dt * 30);
     else {
       let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
+      if (this.season === 1) r *= 1.18;
       p.o2 -= dt * r;
     }
     if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', T('Oxygen is low! Find a bubble or use the buoy.')); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
@@ -405,7 +468,7 @@ export class Game {
     if (this.st.magnet > 1) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (Math.hypot(x, y) <= this.st.magnet && this.w.get(p.cx + x, p.cy + y) === C.BUBBLE && p.o2 < this.st.o2 * .9) this.popBubble(p.cx + x, p.cy + y);
   }
   /** Fase geyser: 0 tidur, 1 peringatan, 2 menyembur. */
-  ventPhase(x: number, y: number) { const k = (this.t + hash(x, y, 5) * 5.5) % 5.5; return k < 3.2 ? 0 : k < 4.3 ? 1 : 2; }
+  ventPhase(x: number, y: number) { const s = this.season === 1 ? 1.6 : 0, k = (this.t + hash(x, y, 5) * 5.5) % (5.5 - s); return k < 3.2 - s ? 0 : k < 4.3 - s ? 1 : 2; }
   ventReach(x: number, y: number) { let n = 0; while (n < 4 && !this.w.solid(x, y - 1 - n)) n++; return n; }
   private updateVents() {
     const p = this.p; if (p.cy < OFF + 2 * C.ZONE - 4) return;
@@ -420,24 +483,25 @@ export class Game {
   private spawner(dt: number) {
     const p = this.p, w = this.w, b = this.zone;
     this.creatures = this.creatures.filter(c => Math.abs(c.y - p.y) < 16 && Math.hypot(c.x - p.x, c.y - p.y) < 20);
-    if ((this.tSpawn += dt) > 1.4 && p.cy >= OFF + 4) {
+    if ((this.tSpawn += dt) > (this.night ? .9 : 1.4) && p.cy >= OFF + 4) {
       this.tSpawn = 0;
-      if (this.creatures.length < 4 + b) for (let i = 0; i < 24; i++) {
+      if (this.creatures.length < 4 + b + (this.night ? 2 : 0)) for (let i = 0; i < 24; i++) {
         const x = (Math.random() * W) | 0, y = p.cy + Math.round(rnd(13, -11));
         if (y < OFF + 4 || Math.hypot(x - p.x, y - p.y) < 6.5 || w.get(x, y) !== C.EMPTY || (w.solid(x - 1, y) && w.solid(x + 1, y) && w.solid(x, y - 1) && w.solid(x, y + 1))) continue;
-        const zb = C.biomeAt(y), pool = C.CREATURES.flatMap(d => d.zones.filter(z => z === zb).map(() => d)); if (!pool.length) break;
-        const d = y < OFF + 18 ? C.CREATURES[0] : pick(pool), hp = d.hp * C.GRADE[zb] * (1 + this.s.tier * .3);
-        this.creatures.push({ d, x, y, cx: x, cy: y, ox: x, oy: y, k: 1, moving: false, dir: d.beh === 'drift' ? pick([0, 2]) : pick([1, 3]), hp, max: hp, hit: 0, mad: false, wait: 0, t: rnd(9) }); break;
+        const zb = C.biomeAt(y), pool = C.CREATURES.filter(d => !d.night || this.night).flatMap(d => d.zones.filter(z => z === zb).map(() => d)); if (!pool.length) break;
+        const d = y < OFF + (this.night ? 9 : 18) ? C.CREATURES[0] : pick(pool), alpha = this.night && y > OFF + 14 && Math.random() < .16;
+        this.creatures.push(this.spawnOf(d, x, y, alpha)); if (alpha) this.hk.tip('alpha', T('Red glow means an Alpha: twice as tough, triple the bounty.')); break;
       }
     }
-    if ((this.tBub += dt) > 9 && p.cy > OFF) { // gelembung baru muncul dari retakan
+    if ((this.tBub += dt) > (this.season === 0 ? 4.5 : 9) && p.cy > OFF) { // gelembung baru muncul dari retakan
       this.tBub = 0;
       for (let i = 0; i < 20; i++) { const x = (Math.random() * W) | 0, y = p.cy + Math.round(rnd(9, -9)); if (y > OFF && w.get(x, y) === C.EMPTY && !w.current(x, y) && Math.hypot(x - p.x, y - p.y) > 4) { w.set(x, y, C.BUBBLE); break; } }
     }
   }
   private kill(c: Creature) {
+    const bounty = (this.night ? 2 : 1) * (c.alpha ? 3 : 1);
     const i = this.creatures.indexOf(c); if (i < 0) return; this.creatures.splice(i, 1);
-    const coin = Math.round(c.d.coin * C.GRADE[C.biomeAt(c.cy)] * (1 + this.s.tier * .5)); this.money(coin);
+    const coin = Math.round(c.d.coin * bounty * C.GRADE[C.biomeAt(c.cy)] * (1 + this.s.tier * .5)); this.money(coin);
     this.text(c.x, c.y - .4, `+${coin}`, '#ffe45c'); this.chips(c.x, c.y, '#ffb3a8', 10, 4); this.snd.coin(); this.event('kill', 1); this.chain(9);
   }
   private updateCreatures(dt: number) {
@@ -445,10 +509,10 @@ export class Game {
     for (const c of [...this.creatures]) {
       c.t += dt; c.hit = Math.max(0, c.hit - dt); c.wait -= dt;
       const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
-      const seen = d < (c.d.beh === 'hunt' ? 7 : 6) && p.cy >= OFF;
+      const seen = d < (c.d === C.BOSS ? 14 : (c.d.beh === 'hunt' ? 7 : 6) + (this.night ? 2 : 0)) && p.cy >= OFF;
       c.mad = c.d.beh === 'patrol' ? seen && Math.abs(dy) < .6 && this.clearRow(c.cx, p.cx, c.cy) : c.d.beh !== 'drift' && seen;
       if (!c.moving && c.wait <= 0) this.think(c, dx, dy);
-      if (c.moving) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
+      if (c.moving) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1) * (this.night ? 1.12 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
       c.x = c.ox + (c.cx - c.ox) * c.k; c.y = c.oy + (c.cy - c.oy) * c.k;
       // Bor adalah senjata: makhluk di depan mata bor terluka
       const front = dir >= 0 && dir === p.dir && (dx * -DX[dir] + dy * -DY[dir]) > .15 && Math.abs(dx * DY[dir]) + Math.abs(dy * DX[dir]) < .6;
@@ -458,7 +522,8 @@ export class Game {
         if (Math.random() < dt * 5) this.bounce(c, dir);
       } else if (d < .7) {
         if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
-        this.hurt(c.d.dmg, T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;
+        if (c.d.key === 'squid' && p.inv <= 0 && p.shield <= 0) { this.ink = 5; this.hk.tip('ink', T('Ink! Your lamp is smothered for a few seconds.')); }
+        this.hurt(c.d.dmg * (c.alpha ? 1.3 : 1), T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;
         this.hk.tip('mob', T('Point your drill at creatures to fight back!'));
         this.bounce(c, dx > 0 ? 3 : 1); if (c.hp <= 0) this.kill(c);
       }

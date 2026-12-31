@@ -49,11 +49,17 @@ export class UI {
     this.bar('hp', p.hp / g.st.hp); this.put('hpn', String(Math.ceil(Math.max(0, p.hp)))); this.cls('hpw', 'low', p.hp < g.st.hp * .3);
     this.put('money', short(g.s.money)); this.put('depth', p.cy < C.OFF ? '0 m' : `${C.depthM(p.cy)} m`); this.put('cargo', `${g.load}/${g.st.cap}`); this.cls('cargow', 'full', g.load >= g.st.cap);
     this.bar('fev', g.fever / 100); this.cls('fevw', 'on', g.fever > 1 || g.combo > 1); this.cls('fevw', 'max', g.feverT > 0); this.put('combo', g.feverT > 0 ? 'FEVER!' : g.combo > 1 ? T('Combo {0}×', g.combo) : 'Fever');
+    const se = g.season, ni = g.night, sk = `${se}${ni}${lang()}`; if (this.last.sky !== sk) { this.last.sky = sk; $<HTMLImageElement>('sky-s').src = I.seasonIcon(se); $<HTMLImageElement>('sky-n').src = I.sunIcon(!ni); $('sky').setAttribute('aria-label', this.skyName()); $('sky').classList.toggle('night', ni); }
+    { const k = g.s.clock % C.DAY / C.DAY; this.bar('sky-k', ni ? (k - C.NIGHT0) / (C.NIGHT1 - C.NIGHT0) : (k >= C.NIGHT1 ? k - C.NIGHT1 : k + 1 - C.NIGHT1) / (C.NIGHT0 + 1 - C.NIGHT1)); }
     for (const d of C.GADGETS) { const b = $(`gad-${d.key}`).lastElementChild as HTMLElement, n = String(g.s.gad[d.key]); if (b.textContent !== n) { b.textContent = n; b.parentElement!.classList.toggle('off', n === '0'); } }
   }
   toast(m: string, kind = 'info') { const t = $('toast'); t.textContent = m; t.dataset.k = kind; this.cls('toast', 'on', true); this.toastT = 2.8; }
   tip(id: string, m: string) { if (this.g.s.tips.includes(id)) return; this.g.s.tips.push(id); this.tips.push(m); }
-  banner(b: number) { const e = $('banner'), z = C.BIOMES[b]; e.innerHTML = `<b>${T(z.name)}</b><span>${T(z.hint)}</span>`; e.style.setProperty('--c', z.accent); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+  banner(b: number) { const z = C.BIOMES[b]; this.sky(z.name, z.hint, z.accent); }
+  /** Judul besar di tengah layar: bioma, musim, malam. */
+  sky(title: string, hint: string, col: string) { const e = $('banner'); e.innerHTML = `<b>${T(title)}</b><span>${T(hint)}</span>`; e.style.setProperty('--c', col); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+
+  private skyName() { const s = this.g.s; return T('{0}, day {1} of {2}', T(C.SEASONS[this.g.season].name), Math.floor(s.clock / C.DAY) % C.SEASON_DAYS + 1, C.SEASON_DAYS) + ' · ' + (this.g.night ? T('Night') : T('Daytime')); }
 
   // ---------- Panel ----------
   private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; if (id) this.input.reset(); this.confirm = ''; }
@@ -62,6 +68,7 @@ export class UI {
   private drawDock() {
     const s = this.g.s; this.put('d-money', fmt(s.money));
     const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;
+    const se = C.SEASONS[this.g.season], ni = this.g.night; $('d-sky').innerHTML = `<img src="${I.seasonIcon(this.g.season)}" alt=""><p><b>${this.skyName()}</b>${T(se.bad)} ${T(se.good)}</p><button class="alt" data-a="rest" data-v="${ni ? 'day' : 'night'}"><img src="${I.sunIcon(!ni)}" alt="">${ni ? T('Sleep till dawn') : T('Wait for night')}</button>`;
     const done = s.contracts.filter(c => c.have >= c.need).length;
     $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Jobs')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${k === 'con' && done ? `<em>${done}</em>` : ''}</button>`).join('');
     $('d-body').innerHTML = { up: () => this.vUp(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
@@ -150,6 +157,7 @@ export class UI {
       case 'up': if (g.buy(v as C.UpKey)) { this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
       case 'gad': if (g.buyGad(v as C.GadKey)) { this.snd.coin(); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; this.save(); } else this.poor(el); break;
       case 'claim': { const n = g.claim(+v); if (n) { this.snd.chest(); this.toast(T('Job reward: +{0} coins', fmt(n)), 'good'); this.drawDock(); this.save(); } break; }
+      case 'rest': g.rest(v === 'night'); this.drawDock(); this.save(); if (v === 'night') this.snd.night(); else this.snd.chest(); break;
       case 'dive': this.open(''); g.leave(); break;
       case 'go': this.open(''); g.travel(+v); this.banner(+v); break;
       case 'sea': if (this.confirm === 'sea') { this.confirm = ''; g.newSea(s.won); this.receipt = null; g.dock(); this.save(); this.toast(T('New waters stretch out below you.'), 'good'); } else { this.confirm = 'sea'; this.drawDock(); } break;

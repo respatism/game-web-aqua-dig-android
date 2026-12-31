@@ -5,7 +5,7 @@ export class Sound {
   private noiseBuf!: AudioBuffer;
   private dOsc?: OscillatorNode; private dGain!: GainNode; private dFil!: BiquadFilterNode; private nGain!: GainNode;
   private nextNote = 0; private step = 0;
-  sfx = true; music = true; biome = 0;
+  sfx = true; music = true; biome = 0; dark = false;
 
   /** Harus dipanggil dari sentuhan pengguna. */
   unlock() {
@@ -73,6 +73,7 @@ export class Sound {
   rise() { this.burst(1.3, 2400, .4, 1, 'bandpass'); this.tone(180, 1.3, 'sine', .3, 900); }
   click() { this.tone(620, .05, 'triangle', .15, 480); }
   deny() { this.tone(200, .14, 'square', .1, 150); }
+  night() { [196, 185, 147, 98].forEach((f, i) => this.tone(f, .9, 'sine', .3, f * .97, i * .22)); }
   rumble() { this.burst(.4, 260, .4); }
 
   /** Musik latar generatif: berubah nada dasar di tiap bioma. */
@@ -80,7 +81,7 @@ export class Sound {
     const ac = this.ac; if (!ac || !this.music || ac.state !== 'running') return;
     if (this.nextNote < ac.currentTime) this.nextNote = ac.currentTime + .05;
     while (this.nextNote < ac.currentTime + .3) {
-      const root = [261.6, 220, 246.9, 174.6, 196][this.biome], minor = this.biome > 0;
+      const root = [261.6, 220, 246.9, 174.6, 196][this.biome], minor = this.biome > 0 || this.dark;
       const sc = minor ? [0, 3, 5, 7, 10, 12, 15] : [0, 2, 4, 7, 9, 12, 14], i = this.step++;
       const play = (f: number, d: number, v: number, type: OscillatorType) => {
         const o = ac.createOscillator(), g = ac.createGain(), t = this.nextNote;

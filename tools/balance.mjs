@@ -6,13 +6,13 @@ const { Game, C, fresh, encode, decode, translated } = await import('data:text/j
 let sd = Number(process.argv[2]) || 1; Math.random = () => { sd = (sd * 1664525 + 1013904223) % 4294967296; return sd / 4294967296; };
 // Setiap teks yang tampil harus punya terjemahan
 import { readFileSync } from 'node:fs';
-const texts = [...C.BIOMES.flatMap(b => [b.name, b.hint]), ...C.ORES.map(o => o.name), ...C.UPGRADES.flatMap(u => [u.name, ...u.tiers, ...u.perks.filter(Boolean)]), ...C.GADGETS.flatMap(g => [g.name, g.desc]), ...C.RELICS.flatMap(r => [r.name, r.lore, r.bonus]), ...C.CREATURES.map(c => c.name)];
+const texts = [...C.SEASONS.flatMap(q => [q.name, q.bad, q.good]), C.BOSS.name, 'Nightfall', 'Daybreak', ...C.BIOMES.flatMap(b => [b.name, b.hint]), ...C.ORES.map(o => o.name), ...C.UPGRADES.flatMap(u => [u.name, ...u.tiers, ...u.perks.filter(Boolean)]), ...C.GADGETS.flatMap(g => [g.name, g.desc]), ...C.RELICS.flatMap(r => [r.name, r.lore, r.bonus]), ...C.CREATURES.map(c => c.name)];
 for (const f of ['ui', 'game', 'render']) for (const m of readFileSync(`src/${f}.ts`, 'utf8').matchAll(/\bT\((?:'([^']+)'|"([^"]+)")/g)) texts.push(m[1] ?? m[2]);
 for (const m of readFileSync('src/index.html', 'utf8').matchAll(/data-t="([^"]+)"/g)) texts.push(m[1]);
 const missing = texts.filter(t => !translated(t)); if (missing.length) throw new Error('Belum diterjemahkan: ' + missing.join(' | '));
 const nil = new Proxy({}, { get: () => () => { } }), input = { dir: -1, update() { }, arrived() { }, reset() { this.dir = -1; } };
-const s = fresh(); s.tips = []; let deaths = {}, won = 0, died = false, mins = 0, relics = 0, feverN = 0;
-const g = new Game(s, input, nil, { toast: m => { if (m.startsWith('FEVER')) feverN++; }, tip() { }, dock() { }, station() { }, relic() { relics++; }, dead: c => { deaths[c] = (deaths[c] || 0) + 1; died = true; }, win() { won = mins; }, biome() { }, save() { } });
+const s = fresh(); s.tips = []; let sky = {}, deaths = {}, won = 0, died = false, mins = 0, relics = 0, feverN = 0;
+const g = new Game(s, input, nil, { toast: m => { if (m.startsWith('FEVER')) feverN++; }, tip() { }, dock() { }, station() { }, relic() { relics++; }, dead: c => { deaths[c] = (deaths[c] || 0) + 1; died = true; }, win() { won = mins; }, biome() { }, sky(t) { sky[t] = (sky[t] || 0) + 1; }, save() { } });
 const W = C.W; let path = [];
 // Dijkstra sederhana: biaya = waktu gali/berenang
 function route(goal, cap = 4000) {
@@ -53,4 +53,4 @@ while (mins < limit && !won && Date.now() - T0 < 40000) {
   if (C.isSolid(g.w.get(p.cx, p.cy)) && g.mode === 'play') { const f = g.w.get(p.cx, p.cy); if (f !== C.BOULDER) throw new Error('Pemain di dalam blok ' + f); }
 }
 const r = decode(encode(s)); if (!r || r.money !== s.money || r.grid !== s.grid) throw new Error('Simpanan tidak utuh');
-console.log(`${won ? 'MENANG menit ' + won.toFixed(0) : 'berhenti menit ' + mins.toFixed(0)} | selam ${dives} | terdalam ${s.best} m | relik ${relics} | fever ${feverN} | kontrak ${s.done} | koin ${s.earned}\nkematian ${JSON.stringify(deaths)}\n${log.join(', ')}`);
+console.log(`${won ? 'MENANG menit ' + won.toFixed(0) : 'berhenti menit ' + mins.toFixed(0)} | selam ${dives} | terdalam ${s.best} m | relik ${relics} | fever ${feverN} | kontrak ${s.done} | koin ${s.earned}\nlangit ${JSON.stringify(sky)}\nkematian ${JSON.stringify(deaths)}\n${log.join(', ')}`);

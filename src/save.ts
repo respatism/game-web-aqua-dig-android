@@ -7,7 +7,7 @@ export interface Contract { kind: ContractKind; arg: number; need: number; have:
 export interface Save {
   v: 1; money: number; lv: Record<UpKey, number>; gad: Record<GadKey, number>;
   relics: number[]; stations: number[]; best: number; tier: number; won: boolean;
-  dives: number; earned: number; contracts: Contract[]; done: number;
+  clock: number; dives: number; earned: number; contracts: Contract[]; done: number;
   seed: number; grid: string; cargo: number[];
   p: { x: number; y: number; hp: number; o2: number };
   tips: string[];
@@ -19,7 +19,7 @@ export const fresh = (): Save => ({
   v: 1, money: 0,
   lv: { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 },
   gad: { bomb: 2, buoy: 1, sonar: 1, shield: 1, can: 1 },
-  relics: [], stations: [], best: 0, tier: 0, won: false, dives: 0, earned: 0, contracts: [], done: 0,
+  relics: [], stations: [], best: 0, tier: 0, won: false, clock: 0, dives: 0, earned: 0, contracts: [], done: 0,
   seed: (Math.random() * 1e9) | 0, grid: '', cargo: ORES.map(() => 0),
   p: { x: DOCKX, y: 1, hp: -1, o2: -1 }, tips: [],
   set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true },
@@ -37,6 +37,7 @@ export function sanitize(o: any): Save | null {
   const ints = (a: any, max: number): number[] => Array.isArray(a) ? [...new Set<number>(a.filter((n: any) => Number.isInteger(n) && n >= 0 && n < max))] : [];
   f.relics = ints(o.relics, RELICS.length); f.stations = ints(o.stations, 5);
   f.best = num(o.best, 0, 1e5, 0); f.tier = Math.floor(num(o.tier, 0, 99, 0)); f.won = !!o.won;
+  f.clock = num(o.clock, 0, 1e9, 0);
   f.dives = num(o.dives, 0, 1e9, 0); f.earned = num(o.earned, 0, 1e13, 0); f.done = num(o.done, 0, 1e9, 0);
   if (Array.isArray(o.contracts)) f.contracts = o.contracts.slice(0, 3)
     .filter((c: any) => c && ['ore', 'chest', 'fever', 'kill', 'depth'].includes(c.kind))

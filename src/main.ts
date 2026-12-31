@@ -12,7 +12,7 @@ const input = new Input(cv, el('stick'), el('pad'), k => ui.key(k));
 ui = new UI(input, snd);
 const game = new Game(load() ?? fresh(), input, snd, {
   toast: (m, k) => ui.toast(m, k), tip: (i, m) => ui.tip(i, m), dock: r => { ui.dock(r); store(game.s); }, station: (b, r, f) => { ui.station(b, r, f); store(game.s); },
-  relic: i => ui.relic(i), dead: (c, n) => ui.dead(c, n), win: () => { ui.win(); store(game.s); }, biome: b => ui.banner(b), save: () => { store(game.s); },
+  relic: i => ui.relic(i), dead: (c, n) => ui.dead(c, n), win: () => { ui.win(); store(game.s); }, biome: b => ui.banner(b), sky: (t, h, c) => ui.sky(t, h, c), save: () => { store(game.s); },
 });
 ui.bind(game); ui.title();
 const r = new Renderer(cv, game);
@@ -27,7 +27,7 @@ function frame(now: number) {
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
   // Dua langkah kecil bila HP melambat, supaya gerakan dan tabrakan tetap akurat
   const n = dt > .022 ? 2 : 1; for (let i = 0; i < n; i++) game.update(dt / n);
-  snd.biome = game.p.cy < 6 ? 0 : game.zone; snd.tick(); r.draw(dt); ui.hud(dt);
+  snd.biome = game.p.cy < 6 ? 0 : game.zone; snd.dark = game.night; snd.tick(); r.draw(dt); ui.hud(dt);
 }
 requestAnimationFrame(frame);
 

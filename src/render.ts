@@ -38,8 +38,8 @@ export class Renderer {
     const at = (x: number, y: number) => x < 0 || x >= W ? (y >= OFF - 1 ? C.BEDROCK : C.EMPTY) : y >= H ? C.BEDROCK : w.get(x, y);
     const op = (x: number, y: number) => !C.isSolid(at(x, y));
     const lights: number[] = []; // x, y, r, kekuatan
-    const lamp = g.st.light * (g.feverT > 0 ? 1.25 : 1);
-    for (let y = Math.max(y0, OFF - 1); y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const night = C.nightness(g.s.clock), lamp = g.st.light * (g.feverT > 0 ? 1.25 : 1) * (1 - night * .15) * (g.ink > 0 ? .5 : 1);
+    for (let y = Math.max(y0, 2); y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const v = at(x, y); if (y < 0) continue;
       const b = C.biomeAt(y), px = X(x), py = Y(y);
       if (v === C.EMPTY || v === C.BUBBLE || v === C.STATION) { if (y >= OFF) this.decor(x, y, b, px, py); if (v === C.BUBBLE) { c.save(); c.translate(px + ts * .5 + Math.sin(t * 2 + x) * ts * .05, py + ts * (.5 + Math.sin(t * 1.7 + y) * .06)); S.bubble(c, ts * .3); c.restore(); lights.push(x + .5, y + .5, 1.1, .5); } if (v === C.STATION) lights.push(x + .5, y + .3, 3.4, 1); continue; }
@@ -51,9 +51,9 @@ export class Renderer {
         c.save(); c.translate(px + (f ? Math.sin(t * 60) * ts * .05 : 0), py); c.scale(ts, ts); S.special(c, v, b, t, x, y); c.restore();
         if (v === C.HEART) lights.push(x + .5, y + .5, 4.5 + Math.sin(t * 4) * .3, 1);
         if (v === C.VENT) this.vent(x, y, X, Y, lights);
-      } else if (v === C.MAGMA || v === C.RELIC) {
+      } else if (v === C.MAGMA || v === C.RELIC || v === C.KELP || v === C.ICE) {
         c.save(); c.beginPath(); const R = ts * .3; c.roundRect(px, py, ts, ts, [m & 1 && m & 8 ? R : 0, m & 1 && m & 2 ? R : 0, m & 4 && m & 2 ? R : 0, m & 4 && m & 8 ? R : 0]); c.clip(); c.translate(px, py); c.scale(ts, ts); S.special(c, v, b, t, x, y); c.restore();
-        lights.push(x + .5, y + .5, v === C.MAGMA ? 1.5 : 1.2, v === C.MAGMA ? .8 : .45);
+        if (v === C.MAGMA || v === C.RELIC) lights.push(x + .5, y + .5, v === C.MAGMA ? 1.5 : 1.2, v === C.MAGMA ? .8 : .45);
       } else {
         c.drawImage(S.tile(ts, b, v >= C.ORE ? C.MED : v, vr, m), px, py);
         if (v >= C.ORE) { c.drawImage(this.ores[v - C.ORE], px, py); const tw = Math.sin(t * 2.4 + hash(x, y) * 40); if (tw > .9) this.spark(px + ts * (.3 + hash(x, y, 3) * .4), py + ts * .3, ts * .22 * (tw - .9) * 10); }
@@ -64,7 +64,7 @@ export class Renderer {
     for (let b = 1; b < C.ZONES; b++) { const y = OFF + b * C.ZONE; if (y < y0 - 2 || y > y1 + 2) continue; c.save(); c.translate(X(DOCKX + .5), Y(y + .5)); c.scale(ts, ts); S.station(c, g.s.stations.includes(b), t); c.restore(); }
     this.currents(X, Y, x0, x1, y0, y1);
     // Barang melayang, batu jatuh, bom
-    for (const i of g.items) if (i.y > y0 - 1 && i.y < y1 + 1) { c.drawImage(this.ores[i.t], X(i.x) + ts * .12, Y(i.y) + ts * (.12 + Math.sin(t * 3 + i.x) * .05), ts * .76, ts * .76); lights.push(i.x + .5, i.y + .5, .7, .4); }
+    for (const i of g.items) if (i.y > y0 - 1 && i.y < y1 + 1) { c.drawImage(this.ores[i.t], X(i.x) + ts * .12, Y(i.y) + ts * (.12 + Math.sin(t * 3 + i.x) * .05), ts * .76, ts * .76); lights.push(i.x + .5, i.y + .5, i.t === C.MOON ? 1.7 : .7, i.t === C.MOON ? .9 : .4); }
     for (const f of g.falls) if (f.wait <= 0) { c.save(); c.translate(X(f.x), Y(f.y)); c.scale(ts, ts); S.special(c, C.BOULDER, C.biomeAt(Math.floor(f.y)), t, 0, 0); c.restore(); }
     for (const b of g.bombs) {
       const q = 1 - b.t / b.max, r = .3 + Math.sin(t * (12 + q * 30)) * .04; c.fillStyle = `rgba(255,70,50,${.12 + .1 * Math.sin(t * 25)})`; c.beginPath(); c.arc(X(b.x + .5), Y(b.y + .5), b.r * ts, 0, TAU); c.fill();
@@ -72,13 +72,15 @@ export class Renderer {
     }
     for (const q of g.creatures) {
       c.save(); c.translate(X(q.x + .5), Y(q.y + .5)); c.scale(ts, ts); if (q.d.beh !== 'drift') { if (q.dir === 3) c.scale(-1, 1); else if (q.d.key === 'eel' || q.d.key === 'worm') { if (q.dir === 0) c.rotate(-Math.PI / 2); if (q.dir === 2) c.rotate(Math.PI / 2); } }
-      if (q.hit > 0) c.translate((Math.random() - .5) * .1, 0); c.scale(1.08, 1.08); S.creature(c, q.d.key, q.t, q.mad, '#8dffd2'); c.restore();
+      if (q.hit > 0) c.translate((Math.random() - .5) * .1, 0); { const z = q.d === C.BOSS ? 1.55 : q.alpha ? 1.25 : 1.08; c.scale(z, z); } if (q.alpha || q.d === C.BOSS) { const a = c.createRadialGradient(0, 0, .1, 0, 0, .62); a.addColorStop(0, 'rgba(255,50,60,.75)'); a.addColorStop(1, 'rgba(255,50,60,0)'); c.fillStyle = a; c.fillRect(-.62, -.62, 1.24, 1.24); } S.creature(c, q.d.key, q.t, q.mad, '#8dffd2'); c.restore();
       if (q.hp < q.max) { c.fillStyle = 'rgba(0,20,28,.7)'; c.fillRect(X(q.x + .2), Y(q.y) - ts * .04, ts * .6, ts * .1); c.fillStyle = '#ff6a5c'; c.fillRect(X(q.x + .22), Y(q.y) - ts * .02, ts * .56 * Math.max(0, q.hp / q.max), ts * .06); }
+      if (q.alpha || q.d === C.BOSS) lights.push(q.x + .5, q.y + .5, 1.6, .85); else if (q.d.key === 'squid') lights.push(q.x + .5, q.y + .5, 1, .5);
       if (q.d.key === 'angler') lights.push(q.x + .5 + (q.dir === 3 ? -.5 : .5), q.y + .15, 1.7, .9); else if (q.d.key === 'worm') lights.push(q.x + .5, q.y + .5, 1.3, .7); else if (q.d.key === 'jelly' || (q.d.key === 'eel' && q.mad)) lights.push(q.x + .5, q.y + .5, 1.1, .5);
     }
     if (g.mode !== 'dead') this.player(X, Y, dt);
     this.parts(X, Y);
-    this.darkness(X, Y, lights, lamp);
+    this.motes(X, Y);
+    this.darkness(X, Y, lights, lamp, night);
     this.overlay(X, Y, x0, x1, y0, y1, lamp);
   }
 
@@ -119,13 +121,35 @@ export class Renderer {
     c.restore();
     for (let x = 0; x < W; x++) if (this.g.w.solid(x, OFF) && hash(x, 1, 4) > .45) this.weed(X(x + .5), Y(OFF) + 2, ts * (.5 + hash(x, 2, 4) * 1.1), ['#2fa86a', '#e0547e', '#f08a3c'][(hash(x, 3, 4) * 3) | 0], x);
     if (Y(0) < 0) return;
-    // Langit senja
-    const sky = c.createLinearGradient(0, Y(-11), 0, Y(0)); sky.addColorStop(0, '#2a86b8'); sky.addColorStop(.55, '#8fd6d8'); sky.addColorStop(1, '#ffe2a6'); c.fillStyle = sky; c.fillRect(0, 0, vw, Y(0));
-    c.fillStyle = 'rgba(255,250,215,.35)'; c.beginPath(); c.arc(X(DOCKX - 3), Y(-1.4), ts * 1.9, 0, TAU); c.fill(); c.fillStyle = '#fff4c2'; c.beginPath(); c.arc(X(DOCKX - 3), Y(-1.4), ts * 1.25, 0, TAU); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.85)'; for (let i = 0; i < 5; i++) { const x = ((i * 6.3 + t * .12) % (W + 8)) - 4, y = -4.2 - hash(i, 8) * 4; for (const [a, b, r] of [[0, 0, .55], [.6, .12, .42], [-.6, .14, .4], [.1, .2, .5]]) { c.beginPath(); c.ellipse(X(x + a), Y(y + b), ts * r * 1.2, ts * r * .7, 0, 0, TAU); c.fill(); } }
-    c.fillStyle = '#5fb0a8'; c.beginPath(); c.moveTo(X(-3), Y(0)); c.quadraticCurveTo(X(2), Y(-2.6), X(6.5), Y(0)); c.fill(); c.fillStyle = '#3f9690'; c.beginPath(); c.moveTo(X(14), Y(0)); c.quadraticCurveTo(X(19), Y(-3.4), X(25), Y(0)); c.fill();
+    // Langit: siang ke malam, warna bukit mengikuti musim
+    const ni = C.nightness(this.g.s.clock), se = this.g.season, day = this.g.s.clock % C.DAY / C.DAY;
+    const sky = c.createLinearGradient(0, Y(-11), 0, Y(0)); sky.addColorStop(0, '#2a86b8'); sky.addColorStop(.55, '#8fd6d8'); sky.addColorStop(1, '#ffe2a6'); c.fillStyle = sky; c.fillRect(0, 0, vw, Y(0)); if (ni > 0) { const nk = c.createLinearGradient(0, Y(-11), 0, Y(0)); nk.addColorStop(0, `rgba(7,14,44,${ni * .97})`); nk.addColorStop(1, `rgba(38,52,110,${ni * .93})`); c.fillStyle = nk; c.fillRect(0, 0, vw, Y(0)); for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(255,255,255,${ni * (.4 + .5 * Math.sin(t * 2 + i))})`; const r = ts * (.02 + hash(i, 5) * .025); c.fillRect(X(hash(i, 1) * 30 - 4), Y(-1.5 - hash(i, 2) * 9), r * 2, r * 2); } }
+    c.save(); c.beginPath(); c.rect(0, 0, vw, Y(0)); c.clip();
+    { const sy = Math.max(-1.4, ni * 2.6 - 1.4 - Math.sin(Math.min(1, day / C.NIGHT0) * Math.PI) * 1.4 * (1 - ni)), sunY = ni > 0 ? sy : -1.4 - Math.sin(Math.min(1, day / C.NIGHT0) * Math.PI) * 1.4; if (ni < 1) { c.fillStyle = 'rgba(255,250,215,.35)'; c.beginPath(); c.arc(X(DOCKX - 3), Y(sunY), ts * 1.9, 0, TAU); c.fill(); c.fillStyle = se === 1 ? '#ffe27a' : '#fff4c2'; c.beginPath(); c.arc(X(DOCKX - 3), Y(sunY), ts * (se === 1 ? 1.5 : 1.25), 0, TAU); c.fill(); } if (ni > 0) { const my = Y(1.2 - ni * 5); c.fillStyle = `rgba(200,220,255,${ni * .18})`; c.beginPath(); c.arc(X(DOCKX + 3), my, ts * 1.5, 0, TAU); c.fill(); c.fillStyle = '#eef4ff'; c.beginPath(); c.arc(X(DOCKX + 3), my, ts * .85, 0, TAU); c.fill(); c.fillStyle = '#c5d3ee'; for (const [a, b, r] of [[-.25, -.2, .18], [.3, .1, .13], [-.1, .35, .1]]) { c.beginPath(); c.arc(X(DOCKX + 3 + a), my + b * ts, ts * r, 0, TAU); c.fill(); } } }
+    c.restore();
+    c.fillStyle = se === 2 ? 'rgba(120,130,150,.85)' : `rgba(255,255,255,${.85 - ni * .65})`; for (let i = 0; i < 5; i++) { const x = ((i * 6.3 + t * .12) % (W + 8)) - 4, y = -4.2 - hash(i, 8) * 4; for (const [a, b, r] of [[0, 0, .55], [.6, .12, .42], [-.6, .14, .4], [.1, .2, .5]]) { c.beginPath(); c.ellipse(X(x + a), Y(y + b), ts * r * 1.2, ts * r * .7, 0, 0, TAU); c.fill(); } }
+    const hill = ([['#7cc48a', '#4fa873'], ['#5fb0a8', '#3f9690'], ['#d99a5c', '#b8703f'], ['#e4f2f7', '#bfdbe6']] as const)[se]; c.fillStyle = hill[0]; c.beginPath(); c.moveTo(X(-3), Y(0)); c.quadraticCurveTo(X(2), Y(-2.6), X(6.5), Y(0)); c.fill(); c.fillStyle = hill[1]; c.beginPath(); c.moveTo(X(14), Y(0)); c.quadraticCurveTo(X(19), Y(-3.4), X(25), Y(0)); c.fill();
+    this.weather(X, Y);
     this.ship(X, Y);
     for (let k = 0; k < 2; k++) { c.fillStyle = k ? 'rgba(79,211,214,.95)' : 'rgba(235,255,250,.9)'; c.beginPath(); c.moveTo(0, Y(.4)); for (let i = 0; i <= 40; i++) c.lineTo(vw * i / 40, Y(-.04 + k * .1) + Math.sin(i * .9 + t * 1.8 + k) * ts * .06); c.lineTo(vw, Y(.4)); c.fill(); }
+  }
+  /** Cuaca musiman di atas laut. */
+  private weather(X: (n: number) => number, Y: (n: number) => number) {
+    const { c, ts, g } = this, t = g.t, se = g.season, ni = C.nightness(g.s.clock); if (ni > 0) { c.fillStyle = `rgba(10,18,50,${ni * .32})`; c.fillRect(0, 0, this.vw, Y(0)); }
+    if (se === 1) return;
+    for (let i = 0; i < (se === 2 ? 46 : 30); i++) {
+      const sp = se === 2 ? 1.5 : .1 + hash(i, 7) * .08, q = (t * sp + hash(i, 3)) % 1, x = (hash(i, 9) * (W + 8) - 4 + (se === 2 ? -q * 2 : Math.sin(t + i) * .5 + q * 2)), px = X(x), py = Y(-10 + q * 10);
+      if (se === 2) { c.strokeStyle = 'rgba(200,225,240,.45)'; c.lineWidth = ts * .025; c.beginPath(); c.moveTo(px, py); c.lineTo(px - ts * .09, py + ts * .42); c.stroke(); }
+      else { c.fillStyle = se === 0 ? '#ffb7d2' : '#fff'; c.save(); c.translate(px, py); c.rotate(t + i); c.beginPath(); c.ellipse(0, 0, ts * .075, ts * (se === 0 ? .04 : .075), 0, 0, TAU); c.fill(); c.restore(); }
+    }
+  }
+  /** Butiran di dalam air, tanda musim yang tetap terlihat di kedalaman. */
+  private motes(X: (n: number) => number, Y: (n: number) => number) {
+    const { c, ts, vw, vh, g } = this, t = g.t, se = g.season, top = Math.max(0, Y(.3)), px = 14 * ts, py = 18 * ts, ox = X(0), oy = Y(0);
+    for (let i = 0; i < 26; i++) {
+      const v = (se === 3 ? .5 : se === 2 ? .35 : -.25) * (.6 + hash(i, 2)), x = (((hash(i, 11) * px + ox * .8 + Math.sin(t * .7 + i) * ts * .5) % px) + px) % px, y = (((hash(i, 12) * py + oy * .8 + t * v * ts) % py) + py) % py; if (x > vw || y > vh || y < top) continue;
+      c.fillStyle = ['rgba(150,240,140,.55)', 'rgba(255,205,110,.5)', 'rgba(255,150,70,.6)', 'rgba(235,250,255,.75)'][se]; c.save(); c.translate(x, y); c.rotate(t * .6 + i); c.beginPath(); c.ellipse(0, 0, ts * (.03 + hash(i, 4) * .035), ts * (se === 2 ? .02 : .03 + hash(i, 4) * .035), 0, 0, TAU); c.fill(); c.restore();
+    }
   }
   private ship(X: (n: number) => number, Y: (n: number) => number) {
     const { c, ts } = this, t = this.g.t; c.save(); c.translate(X(DOCKX + .5), Y(-.02) + Math.sin(t * 1.3) * ts * .05); c.rotate(Math.sin(t * .9) * .012); c.scale(ts, ts); c.lineCap = 'round';
@@ -168,9 +192,9 @@ export class Renderer {
       c.globalAlpha = 1;
     }
   }
-  private darkness(X: (n: number) => number, Y: (n: number) => number, lights: number[], lamp: number) {
+  private darkness(X: (n: number) => number, Y: (n: number) => number, lights: number[], lamp: number, night: number) {
     const { c, dc, ts, vw, vh, g } = this, p = g.p, w = this.dark.width, h = this.dark.height, k = w / vw;
-    const a = (sy: number) => { const d = (sy - Y(OFF)) / ts; return Math.max(0, Math.min(.955, (d + 1) / 30)); };
+    const a = (sy: number) => { const d = (sy - Y(OFF)) / ts; return Math.max(0, Math.min(.955 + night * .02, (d + 1) / 30 + night * .58 * Math.max(0, Math.min(1, (d + 6) / 4)))); };
     if (a(vh) <= 0) return;
     dc.globalCompositeOperation = 'source-over'; dc.clearRect(0, 0, w, h);
     const gr = dc.createLinearGradient(0, 0, 0, h); for (let i = 0; i <= 4; i++) { const sy = vh * i / 4; gr.addColorStop(i / 4, S.rgba(C.BIOMES[C.biomeAt((sy - Y(0)) / ts)].dark, a(sy))); }
@@ -183,7 +207,7 @@ export class Renderer {
   private overlay(X: (n: number) => number, Y: (n: number) => number, x0: number, x1: number, y0: number, y1: number, lamp: number) {
     const { c, ts, g, vw, vh } = this, p = g.p, w = g.w, lv = g.s.lv.lamp, sonar = p.sonar > 0;
     if (g.mode === 'play' && (lv >= 2 || sonar)) for (let y = Math.max(OFF, y0); y <= y1; y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
-      const v = w.get(x, y); if (v < C.MINE || v === C.VENT || v === C.BEDROCK || v === C.STATION || v === C.BUBBLE) continue;
+      const v = w.get(x, y); if (v < C.MINE || v === C.VENT || v === C.BEDROCK || v === C.STATION || v === C.BUBBLE || v === C.KELP || v === C.ICE) continue;
       const d = Math.hypot(x - p.x, y - p.y), treasure = v >= C.ORE || v === C.CHEST, see = sonar ? d < 10 : treasure ? d < lamp * 1.9 : lv >= 4 && d < lamp * 1.9;
       if (!see || d < lamp * .9) continue; c.globalAlpha = sonar ? .9 : .55 + .3 * Math.sin(g.t * 3 + x + y);
       if (v >= C.ORE) c.drawImage(this.ores[v - C.ORE], X(x) + ts * .18, Y(y) + ts * .18, ts * .64, ts * .64); else { c.save(); c.translate(X(x) + ts * .15, Y(y) + ts * .15); c.scale(ts * .7, ts * .7); S.special(c, v, C.biomeAt(y), g.t, x, y); c.restore(); } c.globalAlpha = 1;

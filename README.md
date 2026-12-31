@@ -34,6 +34,8 @@ Buka alamat "Di HP" yang tercetak, misalnya `http://192.168.1.5:8080`. Alamat `h
 - Batu bulat jatuh bila bawahnya kosong. Pancing makhluk ke bawahnya.
 - Harta beruntun mengisi bar Fever.
 - Stasiun di tiap batas bioma menjadi titik turun permanen.
+- Siang/malam bergantian tiap beberapa menit. Malam lebih gelap dan makhluknya lebih ganas (Ink Phantom, Alpha, Nightmaw), tetapi hadiahnya berlipat dan mutiara bulan hanya muncul malam. Di dermaga kamu bisa tidur sampai pagi atau menunggu malam.
+- Musim berganti tiap 2 hari: Spring (rumput laut menutup terowongan, gelembung lebih banyak), Summer (O₂ boros, geyser sering, harga jual naik), Autumn (gempa dan arus kuat, isi peti lebih banyak), Winter (permukaan membeku, permata lebih mahal).
 - Tujuan akhir: Jantung Palung di 600 m. Setelahnya terbuka perairan yang lebih ganas.
 
 ## Pengembangan
