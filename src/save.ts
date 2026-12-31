@@ -9,6 +9,7 @@ export interface Save {
   v: 1; money: number; lv: Record<UpKey, number>; gad: Record<GadKey, number>;
   relics: number[]; stations: number[]; best: number; tier: number; won: boolean;
   clock: number; dives: number; earned: number; contracts: Contract[]; done: number;
+  lvs: Partial<Record<ShipId, Record<UpKey, number>>>; bought: number; // level kapal yang sedang ditambat (`lv` milik kapal yang dipakai), jumlah upgrade yang pernah dibeli
   ship: ShipId; ships: Record<ShipId, number>; mods: Partial<Record<ModId, number>>; on: ModId[]; // Mark tiap kapal (0 = belum punya), tingkat modul, modul terpasang
   stat: Record<StatKey, number>; seen: string[]; quest: string[]; pin: string; // misi selesai dan misi yang dilacak
   seed: number; grid: string; cargo: number[];
@@ -23,7 +24,7 @@ export const fresh = (): Save => ({
   lv: { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 },
   gad: { bomb: 2, buoy: 1, sonar: 1, shield: 1, can: 1 },
   relics: [], stations: [], best: 0, tier: 0, won: false, clock: 0, dives: 0, earned: 0, contracts: [], done: 0,
-  ship: 'goldfin', ships: { goldfin: 1, narwhal: 0, hermit: 0, manta: 0, lantern: 0, octo: 0 }, mods: {}, on: [], stat: { boss: 0, alpha: 0, kill: 0, fever: 0 }, seen: [], quest: [], pin: '',
+  lvs: {}, bought: 0, ship: 'goldfin', ships: { goldfin: 1, narwhal: 0, hermit: 0, manta: 0, lantern: 0, octo: 0 }, mods: {}, on: [], stat: { boss: 0, alpha: 0, kill: 0, fever: 0 }, seen: [], quest: [], pin: '',
   seed: (Math.random() * 1e9) | 0, grid: '', cargo: ORES.map(() => 0),
   p: { x: DOCKX, y: 1, hp: -1, o2: -1 }, tips: [],
   set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true, pace: 1 },
@@ -45,6 +46,10 @@ export function sanitize(o: any): Save | null {
   f.dives = num(o.dives, 0, 1e9, 0); f.earned = num(o.earned, 0, 1e13, 0); f.done = num(o.done, 0, 1e9, 0);
   for (const q of SHIPS) f.ships[q.id] = Math.floor(num(o.ships?.[q.id], q.id === 'goldfin' ? 1 : 0, 3, f.ships[q.id]));
   if (SHIPS.some(q => q.id === o.ship) && f.ships[o.ship as ShipId]) f.ship = o.ship;
+  const keys = Object.keys(f.lv) as UpKey[], sum = keys.reduce((a, k) => a + f.lv[k], 0);
+  // Simpanan lama memakai level bersama: semua kapal yang sudah dimiliki tetap di level itu
+  for (const q of SHIPS) if (f.ships[q.id] && q.id !== f.ship) { const l = { ...f.lv }; if (o.lvs?.[q.id]) for (const k of keys) l[k] = Math.floor(num(o.lvs[q.id][k], 0, 5, 0)); f.lvs[q.id] = l; }
+  f.bought = Math.floor(num(o.bought, 0, 1e6, sum));
   for (const m of MODS) { const r = Math.floor(num(o.mods?.[m.id], 0, 3, 0)); if (r) f.mods[m.id] = r; }
   if (Array.isArray(o.on)) f.on = [...new Set<ModId>(o.on)].filter(m => f.mods[m]).slice(0, 5);
   for (const k of Object.keys(f.stat) as StatKey[]) f.stat[k] = Math.floor(num(o.stat?.[k], 0, 1e9, 0));

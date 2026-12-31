@@ -118,3 +118,6 @@ nav em{right:0!important;top:-3px!important}
 .chaps{list-style:none;display:flex;gap:6px;margin:0;padding:0}.chaps li{flex:1;height:26px;border-radius:8px;background:#cfe0db;color:#456a70;font:900 14px/26px "Nunito Variable";text-align:center}.chaps .now{background:var(--red);color:#fff}.chaps .ok{background:#17a57c;color:#fff}.gift{font-size:14px;color:#24505a}.sub{font-size:21px;padding-top:12px;margin:0}
 @media (max-height:740px){#dock[data-tab=up] #d-sky,#dock[data-tab=up] #d-rec:not(:has(.sold)),#dock[data-tab=con] #d-sky{display:none}}
 @media (max-height:720px) and (min-height:561px){#d-pre{display:block;height:104px}#d-pre[hidden]{display:none}}
+
+.fit{margin:0;padding:10px 0 0;font-size:14px;line-height:1.3;color:#24505a}.fit b{color:var(--ink);font-size:15px}.lvl{font-weight:800}.buy s{display:block;font-size:12px;line-height:1;opacity:.65}
+.map .deep{font-weight:900;color:#ffd23f}

@@ -1,5 +1,5 @@
 import * as C from './config';
-import { Game, Receipt, Stats, chapterOf, goalNow, met, mod, sets, slotsOf, statsOf, tracked } from './game';
+import { Game, Receipt, Stats, chapterOf, goalNow, levelsOf, met, mod, sets, slotsOf, statsOf, tracked } from './game';
 import { Contract, ControlMode, decode, encode, fresh, store } from './save';
 import * as I from './icons';
 import { lookOf, sub, tile } from './sprites';
@@ -86,7 +86,7 @@ export class UI {
   title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
   dock(r: Receipt, up = false) {
     this.receipt = r; if (up) { this.input.enabled = false; setTimeout(() => { if (this.g.mode === 'panel' && this.g.p.cy === 0 && !document.querySelector('.panel:not([hidden])')) this.dock(r); }, 800); return; }
-    if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('This sea is almost picked clean. Find new waters under Routes.'), 'good'); }
+    if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('The richest waters this ship can reach are almost empty. Upgrade its hull, or find new waters under Routes.'), 'good'); }
   private drawDock() {
     const s = this.g.s; this.put('d-money', fmt(s.money));
     const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;
@@ -96,16 +96,17 @@ export class UI {
     $('d-body').innerHTML = { up: () => this.vUp(), ship: () => this.vShip(), lab: () => this.vLab(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
     $('dock').dataset.tab = this.tab; $('d-pre').hidden = !['up', 'ship', 'lab'].includes(this.tab); $('d-pre').classList.toggle('hang', this.tab === 'ship');
   }
-  private btn(a: string, v: string, cost: number) { const ok = this.g.s.money >= cost; return `<button class="buy" data-a="${a}" data-v="${v}" ${ok ? '' : 'aria-disabled="true"'}>${short(cost)} ${coin}</button>`; }
+  private btn(a: string, v: string, cost: number, was = 0) { const ok = this.g.s.money >= cost; return `<button class="buy" data-a="${a}" data-v="${v}" ${ok ? '' : 'aria-disabled="true"'}>${was ? `<s>${short(was)}</s>` : ''}${short(cost)} ${coin}</button>`; }
   private vUp() {
     const s = this.g.s;
     const val = (k: C.UpKey, st: Stats) => ({ drill: T('Power {0}', dec(st.power)), oxy: T('{0} seconds', st.o2), hull: st.safe > 900 ? T('{0} HP, safe at any depth', st.hp) : T('{0} HP, safe to {1} m', st.hp, st.safe * C.M), cargo: T('{0} slots', st.cap), engine: T('Speed {0}', dec(st.speed)), lamp: T('Sight {0} m', dec(st.light * C.M, 0)) })[k];
-    return '<ul class="rows">' + C.UPGRADES.map(u => {
+    const off = C.UPGRADES.some(u => this.g.upCost(u.key).off);
+    return `<p class="fit"><b>${T('{0} upgrades', T(C.shipOf(s.ship).name))}</b> ${off ? T('{0}% off until this ship catches up with your best one.', C.CATCH_UP * 100) : ''}</p>` + '<ul class="rows">' + C.UPGRADES.map(u => {
       const lv = s.lv[u.key], max = lv >= 5, look = { ...s.lv, [u.key]: Math.min(5, lv + 1) }, next = statsOf({ ...s, lv: look });
-      return `<li><img class="ic" src="${I.upIcon(u.key, look, s.ship, this.g.markNow)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, u.cost[lv])}</li>`;
+      return `<li><img class="ic" src="${I.upIcon(u.key, look, s.ship, this.g.markNow)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, this.g.upCost(u.key).cost, this.g.upCost(u.key).off ? u.cost[lv] : 0)}</li>`;
     }).join('') + '</ul>';
   }
-  private look() { const s = this.g.s; return lookOf(s.lv, s.on.map(id => ({ col: C.modOf(id).col, r: s.mods[id] ?? 1 }))); }
+  private look(id = this.g.s.ship) { const s = this.g.s; return lookOf(levelsOf(s, id), s.on.map(id => ({ col: C.modOf(id).col, r: s.mods[id] ?? 1 }))); }
   /** Angka kemajuan misi; misi stasiun dihitung dalam meter. */
   private prog(g: C.Goal): [number, number, string] { const s = this.g.s; if (g.k === 'station') { const n = g.n * C.ZONE * C.M; return [met(s, g) ? n : Math.min(n - 1, s.best), n, ' m']; } return [Math.min(g.n, goalNow(s, g)), g.n, g.k === 'depth' ? ' m' : '']; }
   quest(ch: number, goals: C.Goal[], pay: number, end: boolean) {
@@ -124,11 +125,11 @@ export class UI {
   private canGet(q: C.Ship) { const s = this.g.s; return !s.ships[q.id] && met(s, q.need) && s.money >= q.cost; }
   private vShip() {
     const s = this.g.s, q = C.shipOf(this.pick), mk = s.ships[q.id], open = met(s, q.need), known = !!mk || open;
-    const fleet = `<div class="fleet">${C.SHIPS.map(k => { const kn = !!s.ships[k.id] || met(s, k.need); return `<button data-a="pick" data-v="${k.id}" aria-pressed="${k.id === q.id}" aria-label="${kn ? T(k.name) : T('Unknown ship')}"><img src="${I.hullIcon(k.id, this.look(), Math.max(1, s.ships[k.id]), !kn)}" alt="">${this.canGet(k) ? '<em>!</em>' : ''}${k.id === s.ship ? `<i>${T('In use')}</i>` : ''}</button>`; }).join('')}</div>`;
+    const fleet = `<div class="fleet">${C.SHIPS.map(k => { const kn = !!s.ships[k.id] || met(s, k.need); return `<button data-a="pick" data-v="${k.id}" aria-pressed="${k.id === q.id}" aria-label="${kn ? T(k.name) : T('Unknown ship')}"><img src="${I.hullIcon(k.id, this.look(k.id), Math.max(1, s.ships[k.id]), !kn)}" alt="">${this.canGet(k) ? '<em>!</em>' : ''}${k.id === s.ship ? `<i>${T('In use')}</i>` : ''}</button>`; }).join('')}</div>`;
     if (!known) return `${fleet}<div class="berth"><h3>${T('Unknown ship')}</h3><p class="tease">${T(q.tease)}</p>${this.goalBar(q.need!)}<p>${q.cost ? T('Then {0} coins to bring it in.', fmt(q.cost)) : T('It joins you for free once you do this.')}</p></div>`;
     const m = Math.max(1, mk), pc = (n: number) => Math.round(n * (1 + (m - 1) * .1) * 100), st: [string, number][] = [[T('Drill'), pc(q.power)], [T('Speed'), Math.round(q.speed * (1 + (m - 1) * .05) * 100)], [T('Hull'), pc(q.hp)], [T('Cargo'), pc(q.cap)], [T('Oxygen'), pc(q.o2)]];
     const mark = (i: 0 | 1) => { const has = mk >= i + 2, next = mk === i + 1, deep = s.best >= C.MARK_DEPTH[i]; return `<li class="${has ? 'has' : ''}"><div><h3>Mark ${i ? 'III' : 'II'}</h3><p>${T(q.marks[i])} ${T('All stats +10%.')}</p></div>${has ? `<b class="max">${T('Done')}</b>` : !deep ? `<b class="max">${T('Reach {0} m', C.MARK_DEPTH[i])}</b>` : next && s.ship === q.id ? this.btn('mark', q.id, C.MARK_COST[i]) : `<b class="max">${short(C.MARK_COST[i])} ${coin}</b>`}</li>`; };
-    return `${fleet}<div class="berth"><h3>${T(q.name)} <small>${T(q.role)}</small></h3><p><b>${T(q.skill)}.</b> ${T(q.does)}${q.id === 'goldfin' ? '' : ' ' + T('Recharges in {0} seconds.', dec((q.id === 'narwhal' && m >= 3 ? 8 : q.cd) * (1 - mod(s, 'clock') / 100), 0))}</p><p>${T(q.weak)}</p>
+    return `${fleet}<div class="berth"><h3>${T(q.name)} <small>${T(q.role)}</small></h3><p><b>${T(q.skill)}.</b> ${T(q.does)}${q.id === 'goldfin' ? '' : ' ' + T('Recharges in {0} seconds.', dec((q.id === 'narwhal' && m >= 3 ? 8 : q.cd) * (1 - mod(s, 'clock') / 100), 0))}</p><p>${T(q.weak)}</p><p class="lvl">${T('Upgrades {0}/30', Object.values(levelsOf(s, q.id)).reduce((a, b) => a + b, 0))}${mk ? '' : '. ' + T('Starts {0} levels below your best upgrades. Catching up is {1}% off, and your other ships keep theirs.', C.INHERIT, C.CATCH_UP * 100)}</p>
       ${!mk ? `<button class="big" data-a="get" data-v="${q.id}">${q.cost ? `${T('Bring it in')} ${short(q.cost)} ${coin}` : T('Welcome aboard')}</button>` : s.ship === q.id ? '' : `<button class="alt sail" data-a="use" data-v="${q.id}">${T('Sail this ship')}</button>`}
       <dl class="stats">${st.map(([n, v]) => `<div><dt>${n}</dt><dd class="${v < 100 ? 'lo' : ''}"><i style="width:${Math.min(100, v / 1.8)}%"></i></dd><b>${v}%</b></div>`).join('')}</dl></div><ul class="rows">${mark(0)}${mark(1)}</ul>`;
   }
@@ -159,7 +160,7 @@ export class UI {
   }
   private vMap() {
     const s = this.g.s;
-    return `<p class="lead">${T('Touch a station underwater to activate it, then descend straight to it from here.')}</p><ol class="map">${C.BIOMES.map((b, i) => { const on = i === 0 || s.stations.includes(i); return `<li style="--b:${b.back};--c:${b.soft}"><div><h3>${T(b.name)}</h3><p>${T('{0} to {1} m', i * C.ZONE * C.M, (i + 1) * C.ZONE * C.M)}</p></div>${i === 0 ? `<button class="buy" data-a="dive">${T('Dive')}</button>` : on ? `<button class="buy" data-a="go" data-v="${i}">${T('To station')}</button>` : `<b class="max">${T('Not active')}</b>`}</li>`; }).join('')}</ol>
+    return `<p class="lead">${T('Touch a station underwater to activate it, then descend straight to it from here.')}</p><ol class="map">${C.BIOMES.map((b, i) => { const on = i === 0 || s.stations.includes(i); return `<li style="--b:${b.back};--c:${b.soft}"><div><h3>${T(b.name)}</h3><p>${T('{0} to {1} m', i * C.ZONE * C.M, (i + 1) * C.ZONE * C.M)}</p>${on && i * C.ZONE >= this.g.st.safe ? `<p class="deep">${T('Too deep for this hull')}</p>` : ''}</div>${i === 0 ? `<button class="buy" data-a="dive">${T('Dive')}</button>` : on ? `<button class="buy" data-a="go" data-v="${i}">${T('To station')}</button>` : `<b class="max">${T('Not active')}</b>`}</li>`; }).join('')}</ol>
     <div class="sea"><p>${s.won ? T('You found the Heart of the Abyss. The next sea is fiercer, but all treasure is worth 50% more.') : T('Seabed picked clean? Move to new waters with fresh treasure and tunnels. You keep your upgrades, relics and stations.')}</p><button class="alt" data-a="sea">${this.confirm === 'sea' ? T('Sure? Tap again') : s.won ? T('Sail to Sea {0}', s.tier + 2) : T('Move to new waters')}</button></div>`;
   }
   /** Pratinjau kapal hidup di bengkel, selalu memakai peralatan yang terpasang. */
@@ -182,7 +183,7 @@ export class UI {
   /** Panggung Hangar: kapal berputar pelan; yang masih misteri hanya tersingkap sepotong oleh sorot senter. */
   private mask = document.createElement('canvas');
   private berth(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
-    const s = this.g.s, q = C.shipOf(this.pick), known = !!s.ships[q.id] || met(s, q.need), cx = w / 2, cy = h * .53, z = h * .74, yaw = t * .7, look = known ? this.look() : { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 };
+    const s = this.g.s, q = C.shipOf(this.pick), known = !!s.ships[q.id] || met(s, q.need), cx = w / 2, cy = h * .53, z = h * .74, yaw = t * .7, look = known ? this.look(q.id) : { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 };
     const paint = (x: CanvasRenderingContext2D) => { x.save(); x.translate(cx, cy + Math.sin(t * 1.8) * h * .02); x.scale(z, z); sub(x, look, t, 0, false, yaw, 0, q.id, Math.max(1, s.ships[q.id]), q.id === 'lantern' ? .3 : 0); x.restore(); };
     c.setTransform(1, 0, 0, 1, 0, 0); const g = c.createRadialGradient(cx, cy, 0, cx, cy, w * .6); g.addColorStop(0, known ? '#2a9fae' : '#0c3947'); g.addColorStop(1, known ? '#0d5666' : '#041a22'); c.fillStyle = g; c.fillRect(0, 0, w, h);
     c.fillStyle = 'rgba(0,20,30,.3)'; c.beginPath(); c.ellipse(cx, h * .94, z * .5, h * .05, 0, 0, 7); c.fill(); if (known) { const e = this.show3(t * 1000); if (e) { c.save(); c.translate(cx, cy); c.rotate(0); c.scale(e.z, e.z); c.translate(-cx, -cy); } paint(c); if (e) { c.restore(); this.party(c, cx, cy, z, w, h, e.q); } return; }

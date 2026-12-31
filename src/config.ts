@@ -183,6 +183,7 @@ export const SHIPS: Ship[] = [
   { id: 'octo', name: 'Octo', role: 'Collector', col: '#ef5a86', tease: 'Museum guards report tiny suction marks on every display case.', weak: 'The weakest drill.', power: .8, speed: .95, hp: 1, cap: 1.2, o2: .95, light: 1, skill: 'Grab', does: 'Pulls all treasure within 4 blocks into your hold, even out of solid rock.', cd: 20, marks: ['Reaches 5 blocks.', 'Reaches 7 blocks and opens chests too.'], need: { k: 'relic', n: 8 }, cost: 0 },
 ];
 export const shipOf = (id: ShipId) => SHIPS.find(s => s.id === id)!;
+export const INHERIT = 3, CATCH_UP = .4; // kapal baru mulai 3 level di bawah armada; mengejar level armada diskon 40%
 export const MARK_COST = [15000, 90000], MARK_DEPTH = [200, 400]; // syarat Mark II dan III
 
 // ---------- Modul Lab ----------

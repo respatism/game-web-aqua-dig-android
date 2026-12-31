@@ -455,7 +455,7 @@ const ID: Record<string, string> = {
   "Hermit": "Hermit",
   "Manta": "Manta",
   "Octo": "Octo",
-  "This sea is almost picked clean. Find new waters under Routes.": "Laut ini hampir terkuras. Cari perairan baru di tab Rute.",
+  "The richest waters this ship can reach are almost empty. Upgrade its hull, or find new waters under Routes.": "Perairan terkaya yang bisa dicapai kapal ini hampir habis. Perkuat lambungnya, atau cari perairan baru di tab Rute.",
   "Ship speed": "Kecepatan kapal",
   "Relaxed": "Santai",
   "Fast": "Cepat",
@@ -497,6 +497,11 @@ const ID: Record<string, string> = {
   "Own {0} modules": "Miliki {0} modul",
   "Evolve a ship to Mark {0}": "Tingkatkan kapal ke Mark {0}",
   "Missions": "Misi",
+  "{0} upgrades": "Upgrade {0}",
+  "{0}% off until this ship catches up with your best one.": "Diskon {0}% sampai kapal ini menyamai kapal terbaikmu.",
+  "Upgrades {0}/30": "Upgrade {0}/30",
+  "Starts {0} levels below your best upgrades. Catching up is {1}% off, and your other ships keep theirs.": "Mulai {0} level di bawah upgrade terbaikmu. Mengejarnya diskon {1}%, dan kapal lain tidak berubah.",
+  "Too deep for this hull": "Terlalu dalam untuk lambung ini",
 };
 let cur: Lang = 'en';
 export const lang = () => cur;

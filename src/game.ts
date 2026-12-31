@@ -31,8 +31,13 @@ export const has = (s: Save, k: C.BonusKey) => s.relics.reduce((a, id) => a + (C
 export const sets = (s: Save) => [0, 1, 2, 3, 4].filter(b => [0, 1, 2].every(i => s.relics.includes(b * 3 + i))).length;
 /** Nilai modul bila terpasang, 0 bila tidak. */
 export const mod = (s: Save, id: C.ModId) => s.on.includes(id) ? C.modOf(id).v[(s.mods[id] ?? 1) - 1] : 0;
-export const goalNow = (s: Save, g: C.Goal) => g.k === 'depth' ? s.best : g.k === 'relic' ? s.relics.length : g.k === 'job' ? s.done : g.k === 'heart' ? s.tier + (s.won ? 1 : 0) : g.k === 'sell' ? s.earned : g.k === 'up' ? Object.values(s.lv).reduce((a, b) => a + b, 0)
+export const goalNow = (s: Save, g: C.Goal) => g.k === 'depth' ? s.best : g.k === 'relic' ? s.relics.length : g.k === 'job' ? s.done : g.k === 'heart' ? s.tier + (s.won ? 1 : 0) : g.k === 'sell' ? s.earned : g.k === 'up' ? s.bought
   : g.k === 'station' ? Math.max(0, ...s.stations) : g.k === 'fleet' ? Object.values(s.ships).filter(Boolean).length : g.k === 'mod' ? Object.keys(s.mods).length : g.k === 'mark' ? Math.max(...Object.values(s.ships)) : s.stat[g.k];
+type Levels = Save['lv'];
+/** Level terbaik tiap bagian di seluruh armada. */
+export const fleetBest = (s: Save): Levels => { const m = { ...s.lv }; for (const q of C.SHIPS) if (s.ships[q.id] && s.lvs[q.id] && q.id !== s.ship) for (const k in m) m[k as C.UpKey] = Math.max(m[k as C.UpKey], s.lvs[q.id]![k as C.UpKey]); return m; };
+/** Level sebuah kapal; yang belum dimiliki memakai level warisannya. */
+export const levelsOf = (s: Save, id: C.ShipId): Levels => { if (id === s.ship) return s.lv; if (s.ships[id]) return s.lvs[id] ?? s.lv; const m = fleetBest(s); for (const k in m) m[k as C.UpKey] = Math.max(0, m[k as C.UpKey] - C.INHERIT); return m; };
 /** Bab yang sedang berjalan (sama dengan jumlah bab bila semuanya tamat). */
 export const chapterOf = (s: Save) => { const i = C.STORY.findIndex((c, ch) => c.goals.some((_, k) => !s.quest.includes(C.questId(ch, k)))); return i < 0 ? C.STORY.length : i; };
 /** Misi yang dilacak di layar: pilihan pemain, atau misi pertama yang belum selesai. */
@@ -165,9 +170,9 @@ export class Game {
   }
   getShip(id: C.ShipId) {
     const q = C.shipOf(id), s = this.s; if (s.ships[id] || !met(s, q.need) || s.money < q.cost) return false;
-    s.money -= q.cost; s.ships[id] = 1; s.ship = id; this.refill(); return true;
+    const lv = levelsOf(s, id); s.money -= q.cost; s.ships[id] = 1; s.lvs[id] = { ...lv }; return this.setShip(id);
   }
-  setShip(id: C.ShipId) { if (!this.s.ships[id]) return false; this.s.ship = id; this.refill(); return true; }
+  setShip(id: C.ShipId) { const s = this.s; if (!s.ships[id]) return false; if (id !== s.ship) { const lv = { ...levelsOf(s, id) }; s.lvs[s.ship] = s.lv; delete s.lvs[id]; s.lv = lv; s.ship = id; } this.refill(); return true; }
   markUp() {
     const s = this.s, m = s.ships[s.ship]; if (m >= 3 || s.best < C.MARK_DEPTH[m - 1] || s.money < C.MARK_COST[m - 1]) return false;
     s.money -= C.MARK_COST[m - 1]; s.ships[s.ship]++; this.refill(); return true;
@@ -358,15 +363,18 @@ export class Game {
   }
   travel(b: number) { this.clear(); this.place(DOCKX, OFF + b * C.ZONE); this.refill(); this.lastBiome = b - 1; this.mode = 'play'; this.s.dives++; this.sync(); this.hk.save(); }
   /** Laut hampir terkuras: saatnya menawarkan perairan baru. */
-  get picked() { let n = 0; for (const t of this.w.g) if (t >= C.ORE) n++; return n < 150; }
+  /** Perairan terkaya kapal ini (satu zona terakhir di atas batas amannya) hampir habis. */
+  get picked() { const end = Math.min(C.ZONES * C.ZONE, this.st.safe), from = Math.max(0, end - C.ZONE); let n = 0; for (let i = (OFF + from) * W; i < (OFF + end) * W; i++) if (this.w.g[i] >= C.ORE) n++; return n < 25; }
   newSea(next: boolean) {
     if (next) { this.s.tier++; this.s.won = false; }
     this.s.seed = (Math.random() * 1e9) | 0; this.s.grid = ''; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.boot(this.s);
   }
+  /** Harga level berikutnya; lebih murah selama masih mengejar kapal terbaik. */
+  upCost(key: C.UpKey) { const lv = this.s.lv[key], full = C.UPGRADES.find(u => u.key === key)!.cost[lv] ?? 0, off = lv < fleetBest(this.s)[key]; return { full, off, cost: off ? Math.round(full * (1 - C.CATCH_UP)) : full }; }
   buy(key: C.UpKey) {
-    const lv = this.s.lv[key], cost = C.UPGRADES.find(u => u.key === key)!.cost[lv];
+    const lv = this.s.lv[key], { cost } = this.upCost(key);
     if (lv >= 5 || this.s.money < cost) return false;
-    this.s.money -= cost; this.s.lv[key]++; this.refill(); return true;
+    this.s.money -= cost; this.s.lv[key]++; this.s.bought++; this.refill(); return true;
   }
   gadCost(g: C.Gadget) { return Math.round(g.cost * (1 + Math.floor((this.s.best / C.M) / C.ZONE) * .8) / 5) * 5; }
   buyGad(key: C.GadKey) {
