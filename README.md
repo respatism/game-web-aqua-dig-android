@@ -6,6 +6,10 @@ Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + 
 
 Repo ini juga berisi game kedua, **Suar Lambat**, di folder [`suar/`](suar/README.md). Ikut terbit di `/suar/`.
 
+## Main di PC
+
+Buka alamat yang sama di Chrome, Edge, atau Firefox. Klik satu titik untuk ke sana, atau kemudikan dengan WASD/tombol panah. `1`–`5` alat, `H` pulang, `Enter` tombol utama, `Esc` jeda, `M` bisu, `F` layar penuh. Progres tersimpan per browser; pindahkan dari HP lewat Settings > Move or erase progress.
+
 ## Main di Android
 
 ### Lewat GitHub Pages (bisa dipasang sebagai aplikasi)

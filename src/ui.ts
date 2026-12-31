@@ -19,7 +19,8 @@ export class UI {
   g!: Game; private tab: Tab = 'up'; private receipt: Receipt | null = null; private raf = 0; private last: Record<string, string> = {}; private confirm = '';
   private toastT = 0; private tipT = 0; private tips: string[] = [];
   constructor(private input: Input, private snd: Sound) {
-    document.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b) this.act(b.dataset.a!, b.dataset.v ?? '', b); });
+    document.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (!b) return; this.act(b.dataset.a!, b.dataset.v ?? '', b); if (e.detail) b.blur(); }); // fokus dilepas supaya Enter tidak mengulang pembelian terakhir
+    const mq = matchMedia('(hover:hover) and (pointer:fine)'), pc = () => { document.body.classList.toggle('pc', mq.matches); }; pc(); mq.addEventListener('change', pc);
     // Alat hanya aktif bila diketuk lalu dilepas di tombol yang sama. Pakai pointerup (bukan click) supaya jari kedua tetap terbaca saat jari lain mengemudi.
     const gads = $('gads'); let held: { b: HTMLElement; id: number; x: number; y: number } | null = null;
     const drop = () => { held?.b.classList.remove('hold'); held = null; };
@@ -28,10 +29,16 @@ export class UI {
     addEventListener('pointerup', e => { if (held?.id !== e.pointerId) return; const k = held.b.dataset.g!; drop(); if (k === 'home') this.g.goHome(); else this.g.use(k as C.GadKey); });
     addEventListener('pointercancel', e => { if (held?.id === e.pointerId) drop(); });
     $<HTMLImageElement>('home-i').src = I.shipIcon();
-    $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" title="${i + 1}"><img src="${I.gadIcon(g.key)}" alt=""><b></b></button>`).join('');
+    $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" title="${i + 1}"><img src="${I.gadIcon(g.key)}" alt=""><kbd>${i + 1}</kbd><b></b></button>`).join('');
   }
   bind(g: Game) { this.g = g; this.applySet(); }
+  /** Komputer dengan mouse atau trackpad: petunjuk keyboard tampil dan klik menjadi tujuan kapal. */
+  get pc() { return document.body.classList.contains('pc'); }
   key(code: string) {
+    if (code === 'KeyH') this.g.goHome();
+    if (code === 'KeyM') this.act('mute');
+    if (code === 'KeyF' && document.fullscreenEnabled) this.act('full');
+    if (code === 'Enter' && document.activeElement?.tagName !== 'BUTTON' && document.activeElement?.tagName !== 'SUMMARY') document.querySelector<HTMLElement>('.panel:not([hidden]) .big')?.click();
     const n = /^Digit([1-5])$/.exec(code); if (n) this.g.use(C.GADGETS[+n[1] - 1].key);
     if (code === 'Escape' || code === 'KeyP') { if (this.g.mode === 'play') this.act('pause'); else if (!$('pause').hidden) this.act('resume'); }
   }
@@ -128,10 +135,14 @@ export class UI {
   dead(cause: string, lost: number) { setTimeout(() => { this.open('dead'); $('x-b').textContent = `${cause}. ${T('A rescue crew towed you to the dock.')}${lost ? ' ' + T('Cargo lost: {0}.', lost) : ''} ${T('Your coins, upgrades and relics are safe.')}`; }, 900); }
   win() { this.open('win'); $('w-b').innerHTML = `<img src="${I.heartIcon()}" alt=""><h2>${T('Heart of the Abyss')}</h2><p>${T('{0} meters down, you found what everyone was looking for. The dock pays well for the story, and a fiercer sea is now open under Routes.', C.ZONE * C.ZONES * C.M)}</p>`; }
 
+  private keysHtml() {
+    const k: [string, string][] = [[T('Click'), T('Go there, or attack a creature')], ['WASD', T('Steer (arrow keys work too)')], ['1–5', T('Use a gadget')], ['H', T('Return to ship')], ['Enter', T('Press the yellow button')], ['Esc', T('Pause')], ['M', T('Mute')], ['F', T('Full screen')]];
+    return `<dl class="keys">${k.map(([a, b]) => `<div><dt><kbd>${a}</kbd></dt><dd>${b}</dd></div>`).join('')}</dl>`;
+  }
   private setHtml() {
     const s = this.g.s.set, m: [ControlMode, string, string][] = [['stick', T('Joystick'), T('Touch and drag anywhere')], ['dpad', T('D-pad'), T('Four big buttons below')], ['tap', T('Tap to go'), T('The sub drives to that spot')]];
     const sw = (k: string, n: string) => `<button class="sw" role="switch" aria-checked="${(s as any)[k]}" data-a="set" data-v="${k}">${n}<i></i></button>`;
-    $('p-b').innerHTML = `<h3>${T('Language')}</h3><div class="lang">${this.langs()}</div><h3>${T('Controls')}</h3><div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div><div class="sws">${sw('sfx', T('Sound effects'))}${sw('music', T('Music'))}${sw('vibe', T('Vibration'))}${sw('lefty', T('D-pad on the right'))}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? T('Exit full screen') : T('Full screen')}</button>` : ''}
+    $('p-b').innerHTML = `<h3>${T('Language')}</h3><div class="lang">${this.langs()}</div><h3>${T('Controls')}</h3>${this.pc ? this.keysHtml() : `<div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div>`}<div class="sws">${sw('sfx', T('Sound effects'))}${sw('music', T('Music'))}${this.pc ? '' : sw('vibe', T('Vibration')) + sw('lefty', T('D-pad on the right'))}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? T('Exit full screen') : T('Full screen')}</button>` : ''}
     <details><summary>${T('Move or erase progress')}</summary><p>${T('Copy this code to continue on another device or address. To load, paste a code and tap Load code.')}</p><textarea id="code" rows="3" spellcheck="false" aria-label="${T('Save code')}"></textarea><div class="two"><button class="alt" data-a="copy">${T('Copy code')}</button><button class="alt" data-a="load">${T('Load code')}</button></div><button class="alt danger" data-a="wipe">${T('Erase all progress')}</button></details>`;
   }
   applySet() {
@@ -155,7 +166,7 @@ export class UI {
     const g = this.g, s = g.s; this.snd.unlock(); if (!['up', 'gad'].includes(a)) this.snd.click();
     if (a !== 'sea' && a !== 'wipe') this.confirm = '';
     switch (a) {
-      case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', { stick: T('Drag anywhere to move.'), dpad: T('Use the arrows below to move.'), tap: T('Tap any spot and the sub drives there. Tap a creature to attack it.') }[s.set.mode]); this.tip('dig', T('Push your drill into a block to dig.')); this.tip('home', T('Return to the ship to sell treasure and refill oxygen.')); } break;
+      case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', this.pc ? T('Click a spot to go there, or steer with WASD or the arrow keys.') : { stick: T('Drag anywhere to move.'), dpad: T('Use the arrows below to move.'), tap: T('Tap any spot and the sub drives there. Tap a creature to attack it.') }[s.set.mode]); this.tip('dig', T('Push your drill into a block to dig.')); this.tip('home', T('Return to the ship to sell treasure and refill oxygen.')); } break;
       case 'tab': this.tab = v as Tab; this.drawDock(); $('d-body').scrollTop = 0; break;
       case 'up': if (g.buy(v as C.UpKey)) { this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
       case 'gad': if (g.buyGad(v as C.GadKey)) { this.snd.coin(); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; this.save(); } else this.poor(el); break;
