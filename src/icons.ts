@@ -11,7 +11,7 @@ export const oreIcon = (i: number) => make('o' + i, c => { c.scale(1.15, 1.15); 
 export const relicIcon = (i: number, known: boolean) => make(`r${i}${known}`, c => {
   S.relic(c, i); if (!known) { c.globalCompositeOperation = 'source-in'; c.fillStyle = '#8fb0b0'; c.fillRect(-1, -1, 2, 2); }
 }, 144);
-const FOCUS: Record<C.UpKey, [number, number, number]> = { drill: [.4, 0, 1.9], oxy: [-.13, -.24, 1.8], hull: [-.03, 0, 1.12], cargo: [-.14, .2, 1.7], engine: [-.42, 0, 1.9], lamp: [.22, -.18, 2] };
+const FOCUS: Record<C.UpKey, [number, number, number]> = { drill: [.4, .03, 1.7], oxy: [-.08, -.2, 1.6], hull: [.02, 0, .85], cargo: [-.05, .16, 1.5], engine: [-.38, 0, 1.6], lamp: [.24, -.14, 1.8] };
 export const upIcon = (k: C.UpKey, look: S.Look) => make(`u${k}${JSON.stringify(look)}`, c => { const [x, y, z] = FOCUS[k]; c.scale(z, z); c.translate(-x, -y); S.sub(c, look, 1.05, 0, false); });
 export const gadIcon = (k: C.GadKey) => make('g' + k, c => {
   const T = Math.PI * 2, ci = (x: number, y: number, r: number, f: string) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, T); c.fill(); }, bx = (x: number, y: number, w: number, h: number, r: number, f: string) => { c.fillStyle = f; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };

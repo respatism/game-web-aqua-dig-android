@@ -99,7 +99,7 @@ export class UI {
       const lr = (.9 + s.lv.lamp * .3) * u, cx = w * .42, cy = h * .5, gl = c.createRadialGradient(cx + u * .5, cy, 0, cx + u * .5, cy, lr * 1.6); gl.addColorStop(0, 'rgba(255,248,200,.5)'); gl.addColorStop(1, 'rgba(255,248,200,0)'); c.fillStyle = gl; c.fillRect(0, 0, w, h);
       const bx = Math.round(cx + u * .62); for (let y = -1; y < 3; y++) for (let x = 0; x * u + bx < w; x++) { if (y === 0 && x < 0) continue; const nm = 2; c.drawImage(previewTile(u, b, (x + y + 8) % 4 === 0 ? nm : 1, (x * 2 + y + 9) % 3, x === 0 ? 8 : 0), bx + x * u, Math.round(cy - u * .5 + y * u)); }
       for (let i = 0; i < 6; i++) { const q = (T * .5 + i / 6) % 1; c.strokeStyle = `rgba(230,255,255,${.7 * (1 - q)})`; c.lineWidth = d; c.beginPath(); c.arc(cx - u * .9 - q * u * 1.6, cy + Math.sin(i * 9) * u * .2 - q * u * .4, u * (.03 + (i % 3) * .025), 0, 7); c.stroke(); }
-      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); sub(c, s.lv, T, 1, false); c.restore();
+      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); sub(c, s.lv, T, 1, false, .4 + Math.sin(T * .9) * .3); c.restore();
       c.strokeStyle = ['#ffb36b', '#ffe08a', '#c2e6ff', '#d5ffff', '#ff9cf3', '#d6ff9a'][s.lv.drill]; c.lineWidth = u * .035; c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < 5 + s.lv.drill * 3; i++) { const a = Math.PI + (Math.random() - .5) * 2.4, r = u * (.1 + Math.random() * .4), x = bx, y = cy; c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.lineTo(x + Math.cos(a) * r * 1.4, y + Math.sin(a) * r * 1.4); } c.stroke();
     }; this.raf = requestAnimationFrame(f);
   }

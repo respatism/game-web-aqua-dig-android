@@ -122,30 +122,80 @@ export function creature(c: Ctx, key: string, t: number, mad: boolean, col: stri
 export interface Look { drill: number; oxy: number; hull: number; cargo: number; engine: number; lamp: number }
 export const HULL = ['#ffc933', '#ff9238', '#f2564f', '#38b6a4', '#eef3ee', '#5f86cf'];
 const DRILL = [['#c98a4b', '#f2be85'], ['#93a3ad', '#dbe6ea'], ['#5d9fd6', '#c2e6ff'], ['#58e0e6', '#f2ffff'], ['#e04fd0', '#ffc9f8'], ['#8fd44a', '#fff3a0']];
-export function sub(c: Ctx, l: Look, t: number, drilling: number, fever: boolean) { // menghadap kanan, pusat 0,0, lebar ~1
-  const h = HULL[l.hull], D = shade(h, -.38), L = shade(h, .4), spin = t * (drilling > 0 ? 26 : 5); c.lineCap = 'round';
-  // Kargo di bawah
-  const cw = .2 + l.cargo * .035; c.fillStyle = '#57341c'; rr(c, -.2 - cw * .3, .17, cw + .08, .15 + l.cargo * .012, .04); c.fill(); c.fillStyle = l.cargo >= 5 ? '#ffd23f' : l.cargo >= 2 ? '#d1495b' : '#b5763c'; rr(c, -.18 - cw * .3, .19, cw + .04, .1 + l.cargo * .012, .03); c.fill();
+type V3 = [number, number, number];
+export const YAW = .38; // sudut istirahat: sedikit serong supaya volume kapal selalu terlihat
+/**
+ * Kapal selam 3D ringan: tiap bagian punya posisi (maju, bawah, samping), diputar lalu diproyeksikan dan diurutkan menurut kedalaman.
+ * yaw 0 = kanan, PI/2 = menghadap layar, PI = kiri. pitch positif = menukik.
+ */
+export function sub(c: Ctx, l: Look, t: number, drilling: number, fever: boolean, yaw = YAW, pitch = 0) {
+  const h = HULL[l.hull], D = shade(h, -.38), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ct = Math.cos(.2), st = Math.sin(.2);
+  // Arah vektor -> ruang kamera (x kanan, y bawah, z ke pemain), kamera sedikit dari atas
+  const dir = (f: number, d: number, s: number): V3 => { const x = f * cp - d * sp, y = f * sp + d * cp, X = x * cy - s * sy, Z = x * sy + s * cy; return [X, y * ct + Z * st, Z * ct - y * st]; };
+  const pt = (f: number, d: number, s: number): V3 => { const v = dir(f, d, s), k = 1 + v[2] * .32; return [v[0] * k, v[1] * k, v[2]]; };
+  const F = dir(1, 0, 0), lit = (n: V3) => Math.max(0, -n[0] * .35 - n[1] * .72 + n[2] * .6);
+  const tone = (col: string, n: V3, bias = 0) => { const k = lit(n); return shade(col, (k < .5 ? (k - .5) * .85 : (k - .5) * .5) + bias); };
+  const path = (p: V3[]) => { c.beginPath(); p.forEach((v, i) => i ? c.lineTo(v[0], v[1]) : c.moveTo(v[0], v[1])); };
+  const face = (p: V3[], col: string) => { path(p); c.closePath(); c.fillStyle = c.strokeStyle = col; c.lineWidth = .008; c.fill(); c.stroke(); };
+  const tube = (a: V3, b: V3, w: number, col: string) => { for (const [lw, k, o] of [[w + .035, shade(col, -.55), 0], [w, col, 0], [w * .3, shade(col, .55), -w * .2]] as [number, string, number][]) { c.strokeStyle = k; c.lineWidth = lw; c.beginPath(); c.moveTo(a[0] + o * .4, a[1] + o); c.lineTo(b[0] + o * .4, b[1] + o + .0001); c.stroke(); } };
+  const ring = (f: number, r: number, i: number, n: number, off = 0) => { const a = i / n * TAU + off; return pt(f, Math.cos(a) * r, Math.sin(a) * r); };
+  const parts: [number, () => void][] = [], add = (z: number, fn: () => void) => parts.push([z, fn]);
+  c.lineCap = c.lineJoin = 'round';
+
+  // Badan elipsoid dengan cahaya dari kiri atas
+  const A = .365, B = .25;
+  add(0, () => {
+    const p = Math.min(1, Math.hypot(F[0], F[1])), len = Math.sqrt(A * A * p * p + B * B * (1 - p * p)), ang = Math.atan2(F[1], F[0]);
+    c.fillStyle = shade(h, -.6); c.beginPath(); c.ellipse(0, 0, len + .02, B + .02, ang, 0, TAU); c.fill();
+    const g = c.createRadialGradient(-.09, -.13, .01, -.02, -.02, .4); g.addColorStop(0, shade(h, .6)); g.addColorStop(.25, shade(h, .12)); g.addColorStop(.6, h); g.addColorStop(1, shade(h, -.55));
+    c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, len, B, ang, 0, TAU); c.fill();
+    // Sabuk melingkar: hanya sisi yang menghadap pemain
+    for (const f of l.hull >= 3 ? [-.24, -.15, .22] : [-.2, .22]) {
+      const q = Math.sqrt(1 - (f / A) ** 2), n = 28; c.strokeStyle = l.hull === 5 ? '#ffd23f' : D; c.lineWidth = .028; c.beginPath(); let on = false;
+      for (let i = 0; i <= n; i++) { const a = i / n * TAU, m = dir(f / A / A, Math.cos(a) * q / B, Math.sin(a) * q / B); if (m[2] <= 0) { on = false; continue; } const v = dir(f, Math.cos(a) * B * q, Math.sin(a) * B * q); on ? c.lineTo(v[0], v[1]) : c.moveTo(v[0], v[1]); on = true; } c.stroke();
+    }
+  });
+  // Jendela di kedua sisi, penyelam ikut berputar bersama kapal
+  for (const s of [-1, 1]) {
+    const n = dir(0, 0, s); if (n[2] < .06) continue;
+    add(.12 + n[2] * .1, () => {
+      const o = pt(.07, -.025, s * .225), dn = dir(0, 1, 0); c.save(); c.transform(F[0], F[1], dn[0], dn[1], o[0], o[1]);
+      c.fillStyle = '#22363f'; dot(c, 0, 0, .165); c.fillStyle = shade(h, .45); dot(c, 0, 0, .148); c.fillStyle = '#22363f'; dot(c, 0, 0, .132); c.fillStyle = '#8fe6f5'; dot(c, 0, 0, .122);
+      c.beginPath(); c.arc(0, 0, .122, 0, TAU); c.clip(); c.fillStyle = '#e4563f'; rr(c, -.1, .075, .2, .1, .05); c.fill(); c.fillStyle = '#ffd9b3'; dot(c, .01, .02, .078); c.fillStyle = '#6a3a20'; c.beginPath(); c.arc(0, .002, .083, Math.PI, 0); c.fill();
+      c.fillStyle = '#20323a'; if (t % 3.4 > .12) { dot(c, .022, .032, .014); dot(c, .064, .032, .014); } else { c.fillRect(.01, .03, .028, .01); c.fillRect(.05, .03, .028, .01); }
+      c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(-.045, -.062, .042, .02, -.6, 0, TAU); c.fill(); c.restore();
+    });
+  }
+  // Sirip ekor di empat sisi
+  for (const [d, s] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(dir(-.3, d * .22, s * .22)[2], () => { const n = dir(0, s, d), k = n[2] < 0 ? [-n[0], -n[1], -n[2]] as V3 : n, p = [pt(-.17, d * .19, s * .19), pt(-.42, d * .3, s * .3), pt(-.36, d * .05, s * .05)]; c.strokeStyle = shade(h, -.6); c.lineWidth = .045; path(p); c.closePath(); c.stroke(); face(p, tone(h, k, -.22)); });
   // Baling-baling
-  c.fillStyle = '#334a55'; rr(c, -.47, -.05, .14, .1, .03); c.fill(); c.fillStyle = l.engine >= 4 ? '#ff7a3d' : l.engine >= 2 ? '#cfe3ea' : '#e9b04a'; const pr = (.15 + l.engine * .014) * Math.abs(Math.cos(t * 18)); c.beginPath(); c.ellipse(-.46, 0, .04, .05 + pr, 0, 0, TAU); c.fill();
-  // Sirip
-  c.fillStyle = D; poly(c, [-.22, -.16, -.42, -.29, -.34, -.04]); c.fill(); poly(c, [-.22, .14, -.4, .24, -.34, .03]); c.fill();
-  // Tangki O2
-  for (let i = 0; i < 1 + Math.min(2, Math.ceil(l.oxy / 2)); i++) { c.fillStyle = '#1d5866'; rr(c, -.25 + i * .025, -.34 - i * .025 + .02, .28, .11, .055); c.fill(); c.fillStyle = l.oxy >= 4 ? '#8dffd2' : '#6fd8ec'; rr(c, -.235 + i * .025, -.325 - i * .025 + .02, .25, .07, .035); c.fill(); }
-  // Badan
-  c.fillStyle = D; c.beginPath(); c.ellipse(-.03, 0, .38, .27, 0, 0, TAU); c.fill(); c.fillStyle = h; c.beginPath(); c.ellipse(-.03, -.015, .355, .24, 0, 0, TAU); c.fill();
-  c.fillStyle = D; c.globalAlpha = .35; c.beginPath(); c.ellipse(-.03, .02, .35, .2, 0, .25, Math.PI - .25); c.fill(); c.globalAlpha = 1; c.fillStyle = L; c.beginPath(); c.ellipse(-.13, -.165, .15, .03, -.12, 0, TAU); c.fill();
-  if (l.hull >= 2) { c.fillStyle = l.hull === 5 ? '#ffd23f' : D; for (let i = 0; i < 3; i++) { const x = -.2 + i * .13; poly(c, [x, -.22, x + .04, -.31, x + .08, -.23]); c.fill(); } }
-  if (l.hull === 5) { c.strokeStyle = '#ffd23f'; c.lineWidth = .025; for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(-.26 + i * .09, .09, .06, 0, Math.PI); c.stroke(); } } else { c.fillStyle = D; for (const x of [-.29, -.2, -.11]) dot(c, x, .1, .017); }
-  // Jendela dan penyelam
-  c.fillStyle = '#22363f'; dot(c, .08, -.025, .17); c.fillStyle = '#8fe6f5'; dot(c, .08, -.025, .135); c.save(); c.beginPath(); c.arc(.08, -.025, .135, 0, TAU); c.clip(); c.fillStyle = '#e4563f'; rr(c, -.02, .06, .2, .1, .05); c.fill(); c.fillStyle = '#ffd9b3'; dot(c, .09, 0, .08); c.fillStyle = '#6a3a20'; c.beginPath(); c.arc(.08, -.02, .085, Math.PI, 0); c.fill(); c.fillStyle = '#20323a'; if (t % 3.4 > .12) { dot(c, .1, .01, .014); dot(c, .145, .01, .014); } else { c.fillRect(.085, .005, .03, .01); c.fillRect(.13, .005, .03, .01); } c.restore();
-  c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(.03, -.09, .045, .022, -.6, 0, TAU); c.fill();
-  // Lampu
-  c.fillStyle = '#22363f'; rr(c, .13, -.27, .12, .08, .03); c.fill(); c.fillStyle = l.lamp >= 5 ? '#fff' : '#fff2a8'; dot(c, .255, -.23, .035 + l.lamp * .006);
-  // Bor
-  const [a, b] = fever ? ['#ffb52e', '#fffbd0'] : DRILL[l.drill], bl = .2 + l.drill * .016, bh = .13 + l.drill * .012 + (l.drill === 5 ? .04 : 0), jx = drilling > 0 ? Math.sin(t * 70) * .012 : 0;
-  c.save(); c.translate(.31 + jx, 0); c.fillStyle = '#22363f'; rr(c, -.05, -bh * .95, .09, bh * 1.9, .03); c.fill();
-  c.fillStyle = shade('#223640', 0); poly(c, [.02, -bh - .02, bl + .05, 0, .02, bh + .02]); c.fill(); c.fillStyle = a; poly(c, [.035, -bh, bl + .025, 0, .035, bh]); c.fill(); c.save(); poly(c, [.035, -bh, bl + .025, 0, .035, bh]); c.clip(); c.strokeStyle = b; c.lineWidth = .035; for (let i = -1; i < 5; i++) { const x = i * .075 + (spin * .08) % .075; c.beginPath(); c.moveTo(x, -bh); c.lineTo(x + .07, bh); c.stroke(); } c.restore(); c.restore();
+  add(dir(-.46, 0, 0)[2], () => {
+    tube(pt(-.33, 0, 0), pt(-.45, 0, 0), .06, '#5b7380'); const col = l.engine >= 4 ? '#ff7a3d' : l.engine >= 2 ? '#cfe3ea' : '#e9b04a', r = .17 + l.engine * .013, n = l.engine >= 3 ? 4 : 3;
+    for (let i = 0; i < n; i++) { const a = t * 16 + i / n * TAU, w = .3; face([pt(-.46, 0, 0), pt(-.445, Math.cos(a - w) * r, Math.sin(a - w) * r), pt(-.475, Math.cos(a + w) * r, Math.sin(a + w) * r)], shade(col, i % 2 ? -.18 : .1)); }
+    if (l.engine >= 3) { path(Array.from({ length: 21 }, (_, i) => ring(-.46, r + .025, i, 20))); c.strokeStyle = '#334a55'; c.lineWidth = .035; c.stroke(); }
+  });
+  // Tangki O2 di punggung
+  const nt = 1 + Math.min(2, Math.ceil(l.oxy / 2));
+  for (let i = 0; i < nt; i++) { const s = (i - (nt - 1) / 2) * .115; add(dir(-.1, -.27, s)[2] + .02, () => tube(pt(-.21, -.275 + Math.abs(s) * .25, s), pt(.02, -.275 + Math.abs(s) * .25, s), .085, l.oxy >= 4 ? '#6ff0bd' : '#5cc9e0')); }
+  // Kargo di perut
+  add(dir(-.06, .27, 0)[2] - .02, () => {
+    const L = .15 + l.cargo * .016, y0 = .17, y1 = .27 + l.cargo * .013, W2 = .1 + l.cargo * .008, m = -.06, col = l.cargo >= 5 ? '#ffd23f' : l.cargo >= 2 ? '#d1495b' : '#b5763c';
+    const P = (f: number, d: number, s: number) => pt(m + f * L, d ? y1 : y0, s * W2), box: [V3, V3[]][] = [[[1, 0, 0], [P(1, 0, -1), P(1, 0, 1), P(1, 1, 1), P(1, 1, -1)]], [[-1, 0, 0], [P(-1, 0, -1), P(-1, 0, 1), P(-1, 1, 1), P(-1, 1, -1)]], [[0, 0, 1], [P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)]], [[0, 0, -1], [P(-1, 0, -1), P(1, 0, -1), P(1, 1, -1), P(-1, 1, -1)]], [[0, 1, 0], [P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1)]], [[0, -1, 0], [P(-1, 0, -1), P(1, 0, -1), P(1, 0, 1), P(-1, 0, 1)]]];
+    const vis = box.map(([n, p]) => [dir(...n), p] as [V3, V3[]]).filter(([n]) => n[2] > 0); for (const [, p] of vis) { path(p); c.closePath(); c.strokeStyle = '#3f2412'; c.lineWidth = .04; c.stroke(); } for (const [n, p] of vis) face(p, tone(col, n));
+  });
+  // Duri lambung
+  if (l.hull >= 2) for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const f = -.16 + i * .15; add(dir(f, -.2, s * .2)[2], () => face([pt(f - .035, -.15, s * .17), pt(f, -.225, s * .245), pt(f + .035, -.15, s * .17)], l.hull === 5 ? '#ffd23f' : D)); }
+  // Dua lampu depan
+  for (const s of [-1, 1]) add(dir(.24, -.17, s * .1)[2] + .01, () => { const p = pt(.24, -.18, s * .1); tube(pt(.15, -.17, s * .1), p, .06, '#4b626e'); c.fillStyle = l.lamp >= 5 ? '#fff' : '#fff2a8'; if (F[2] > -.3) dot(c, p[0], p[1], .036 + l.lamp * .005); });
+  // Mata bor: kerucut bersegi dengan ulir berputar
+  add(dir(.42, 0, 0)[2], () => {
+    const [a, b] = fever ? ['#ffb52e', '#fffbd0'] : DRILL[l.drill], bl = .23 + l.drill * .016, bh = .145 + l.drill * .012 + (l.drill === 5 ? .04 : 0), f0 = .3 + (drilling > 0 ? Math.sin(t * 70) * .012 : 0), n = 16, spin = t * (drilling > 0 ? 26 : 5), rows = 5;
+    const col = (i: number, j: number) => { const an = (i + .5) / n * TAU, m = dir(bh / bl * .8, Math.cos(an), Math.sin(an)), u = ((an * 2 + spin + j * 1.6) % TAU + TAU) % TAU; return [m, tone(u < TAU * .42 ? b : a, m)] as [V3, string]; };
+    const hull = [...Array.from({ length: n }, (_, i) => ring(f0, bh, i, n)), pt(f0 + bl, 0, 0)]; c.strokeStyle = '#22363f'; c.lineWidth = .045; path(hull.slice(0, n)); c.closePath(); c.stroke(); for (let i = 0; i < n; i += 2) { path([hull[i], hull[n]]); c.stroke(); }
+    if (F[2] < 0) { path(hull.slice(0, n)); c.closePath(); c.fillStyle = '#22363f'; c.fill(); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const [m, k] = col(i, j); if (m[2] <= 0) continue; const r0 = bh * (1 - j / rows), r1 = bh * (1 - (j + 1) / rows); face([ring(f0 + bl * j / rows, r0, i, n), ring(f0 + bl * j / rows, r0, i + 1, n), ring(f0 + bl * (j + 1) / rows, r1, i + 1, n), ring(f0 + bl * (j + 1) / rows, r1, i, n)], k); }
+  });
+  parts.sort((a, b) => a[0] - b[0]); for (const p of parts) p[1]();
 }
 
 // ---------- Relik ----------

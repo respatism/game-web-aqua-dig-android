@@ -6,7 +6,7 @@ import * as S from './sprites';
 const { W, H, OFF, DOCKX } = C, TAU = Math.PI * 2;
 export class Renderer {
   private c: CanvasRenderingContext2D; private dark = document.createElement('canvas'); private dc = this.dark.getContext('2d')!;
-  maxDpr = 2; ts = 48; vw = 0; vh = 0; dpr = 1; private camX = DOCKX; private camY = 0; private ang = 0; private fx = 1; private first = true;
+  maxDpr = 2; ts = 48; vw = 0; vh = 0; dpr = 1; private camX = DOCKX; private camY = 0; private ang = 0; private yaw = S.YAW; private first = true;
   private ores: HTMLCanvasElement[] = [];
   constructor(private cv: HTMLCanvasElement, private g: Game) { this.c = cv.getContext('2d', { alpha: false })!; }
 
@@ -146,11 +146,11 @@ export class Renderer {
   }
   private player(X: (n: number) => number, Y: (n: number) => number, dt: number) {
     const { c, ts, g } = this, p = g.p, look = g.s.lv;
-    // Belok mulus: rotasi untuk naik/turun, cermin untuk kiri/kanan
-    const want = p.dir === 0 ? -Math.PI / 2 : p.dir === 2 ? Math.PI / 2 : 0, k = 1 - Math.exp(-dt * 18); this.ang += (want - this.ang) * k; this.fx += (p.flip - this.fx) * k;
+    // Belok 3D: hidung kapal berayun lewat depan layar saat berbalik kiri/kanan, menukik saat naik/turun
+    const want = p.dir === 0 ? -Math.PI / 2 : p.dir === 2 ? Math.PI / 2 : 0, yw = p.flip > 0 ? S.YAW : Math.PI - S.YAW; this.ang += (want - this.ang) * (1 - Math.exp(-dt * 14)); this.yaw += (yw - this.yaw) * (1 - Math.exp(-dt * 10));
     const bob = p.push ? 0 : Math.sin(g.t * 2.6) * .035; c.save(); c.translate(X(p.x + .5), Y(p.y + .5 + bob)); c.scale(ts, ts);
     if (g.feverT > 0) { const a = g.t * 3; for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(255,225,90,.28)'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, .95 + .1 * Math.sin(g.t * 9 + i), a + i * TAU / 8, a + i * TAU / 8 + .32); c.fill(); } }
-    c.save(); c.scale(Math.abs(this.fx) < .08 ? .08 : this.fx, 1); c.rotate(this.ang); if (!(p.inv > 0 && p.hp > 0 && Math.floor(g.t * 14) % 2)) { c.scale(.98, .98); S.sub(c, look, g.t, p.drilling, g.feverT > 0); } c.restore();
+    c.save(); if (!(p.inv > 0 && p.hp > 0 && Math.floor(g.t * 14) % 2)) { c.scale(.94, .94); S.sub(c, look, g.t, p.drilling, g.feverT > 0, this.yaw + (p.push ? 0 : Math.sin(g.t * 1.3) * .07), this.ang); } c.restore();
     if (p.shield > 0) { c.globalAlpha = p.shield < 2 ? .5 + .5 * Math.sin(g.t * 14) : 1; S.bubble(c, .66); c.globalAlpha = 1; } c.restore();
     if (g.mode === 'play' && Math.random() < dt * (p.moving ? 9 : 2) && p.y > .5) g.part({ x: p.x - C.DX[p.dir] * .5, y: p.y - C.DY[p.dir] * .5, vy: -.6, kind: 'bub', s: .04 + Math.random() * .07, life: 1 });
   }
