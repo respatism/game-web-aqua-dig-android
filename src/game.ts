@@ -21,7 +21,7 @@ export interface Stats { power: number; o2: number; hp: number; safe: number; ca
 export interface Receipt { rows: { ore: number; n: number; sum: number }[]; total: number; rate: number }
 
 export interface Hooks {
-  toast(msg: string, kind?: 'info' | 'warn' | 'good'): void;
+  toast(msg: string, kind?: 'info' | 'warn' | 'good' | 'quest'): void;
   tip(id: string, msg: string): void;
   quest(ch: number, goals: C.Goal[], pay: number, end: boolean): void; dock(r: Receipt, up: boolean): void; station(b: number, r: Receipt, first: boolean): void;
   relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; sky(title: string, hint: string, col: string): void; save(): void;
@@ -52,6 +52,9 @@ export function statsOf(s: Save): Stats {
     light: C.T_LIGHT[l.lamp] * (1 + has(s, 'light')) * q.light * pc('eyes'), magnet: l.cargo >= 2 ? 2.2 : .75,
   };
 }
+/** Zona terdalam yang pernah dicapai (0 sampai 4). */
+export const deepest = (s: Save) => Math.min(C.ZONES - 1, Math.floor(s.best / C.M / C.ZONE));
+export const hasMats = (s: Save, need: number[]) => need.every((n, i) => s.mat[i] >= n);
 export function price(s: Save, ore: number) {
   const o = C.ORES[ore], se = C.seasonAt(s.clock); let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5 + mod(s, 'midas') / 100;
   if (se === 1) m *= 1.15;
@@ -59,7 +62,7 @@ export function price(s: Save, ore: number) {
   if ((o.cat === 'laut' || o.cat === 'logam') && s.lv.cargo >= 3) m *= 1.2;
   if (o.cat === 'permata') m *= (s.lv.cargo >= 4 ? 1.25 : 1) * (1 + has(s, 'gem'));
   if (o.cat === 'artefak' && s.lv.cargo >= 5) m *= 1.6;
-  return Math.round((ore === C.MOON ? C.MOON_VAL[Math.min(4, Math.floor(s.best / C.M / C.ZONE))] : o.val) * m);
+  return Math.round((ore === C.MOON ? C.MOON_VAL[deepest(s)] : ore === C.TIDE ? C.TIDE_VAL[deepest(s)] : o.val) * m);
 }
 
 export class Game {
@@ -93,7 +96,7 @@ export class Game {
     p.hp = s.p.hp > 0 ? Math.min(s.p.hp, this.st.hp) : this.st.hp; p.o2 = s.p.o2 > 0 ? Math.min(s.p.o2, this.st.o2) : this.st.o2;
     if (this.w.solid(s.p.x, s.p.y)) this.place(DOCKX, 0); else this.place(s.p.x, s.p.y);
     this.wasNight = this.night; this.wasSeason = this.season; this.dress(); this.ink = 0; this.bossDay = -1;
-    this.lastBiome = s.p.y >= OFF ? C.biomeAt(s.p.y) : -1;
+    this.lastBiome = s.p.y >= OFF ? C.biomeAt(s.p.y) : -1; this.ev = null;
   }
   restat() { this.st = statsOf(this.s); }
   private reload() { const p = this.p; p.cd = p.uses = p.shell = p.slip = p.flare = p.dash = 0; p.phoenix = true; }
@@ -174,13 +177,13 @@ export class Game {
   }
   setShip(id: C.ShipId) { const s = this.s; if (!s.ships[id]) return false; if (id !== s.ship) { const lv = { ...levelsOf(s, id) }; s.lvs[s.ship] = s.lv; delete s.lvs[id]; s.lv = lv; s.ship = id; } this.refill(); return true; }
   markUp() {
-    const s = this.s, m = s.ships[s.ship]; if (m >= 3 || s.best < C.MARK_DEPTH[m - 1] || s.money < C.MARK_COST[m - 1]) return false;
-    s.money -= C.MARK_COST[m - 1]; s.ships[s.ship]++; this.refill(); return true;
+    const s = this.s, m = s.ships[s.ship]; if (m >= 3 || s.best < C.MARK_DEPTH[m - 1] || s.money < C.MARK_COST[m - 1] || !hasMats(s, C.MARK_MATS[m - 1])) return false;
+    C.MARK_MATS[m - 1].forEach((n, i) => s.mat[i] -= n); s.money -= C.MARK_COST[m - 1]; s.ships[s.ship]++; this.refill(); return true;
   }
   modCost(m: C.Mod) { return m.cost * C.RANK_COST[this.s.mods[m.id] ?? 0]; }
   buyMod(id: C.ModId) {
-    const m = C.modOf(id), s = this.s, r = s.mods[id] ?? 0, c = this.modCost(m); if (r >= 3 || !met(s, m.need) || s.money < c) return false;
-    s.money -= c; s.mods[id] = r + 1; if (!r && s.on.length < slotsOf(s)) s.on.push(id); this.refill(); return true;
+    const m = C.modOf(id), s = this.s, r = s.mods[id] ?? 0, c = this.modCost(m); if (r >= 3 || !met(s, m.need) || s.money < c || !hasMats(s, C.modMats(m, r))) return false;
+    C.modMats(m, r).forEach((n, i) => s.mat[i] -= n); s.money -= c; s.mods[id] = r + 1; if (!r && s.on.length < slotsOf(s)) s.on.push(id); this.refill(); return true;
   }
   toggleMod(id: C.ModId) {
     const s = this.s, i = s.on.indexOf(id); if (i < 0 && (!s.mods[id] || s.on.length >= slotsOf(s))) return false;
@@ -279,8 +282,62 @@ export class Game {
   rest(toNight: boolean) {
     const s = this.s, d = Math.floor(s.clock / C.DAY), k = s.clock % C.DAY / C.DAY;
     s.clock = toNight ? (d + (k < C.NIGHT0 ? 0 : 1) + C.NIGHT0 + .01) * C.DAY : (d + 1) * C.DAY + 1;
-    this.wasNight = this.night; this.wasSeason = this.season; this.dress(); this.sync();
+    this.wasNight = this.night; this.wasSeason = this.season; this.dress(); this.tideTurn(); this.sync();
   }
+  // ---------- Pasang Emas dan acara perairan dangkal ----------
+  /** Acara yang sedang berlangsung. `n`: langkah tersisa, `t`: detik tersisa. */
+  ev: { d: C.SeaEvent; x: number; y: number; dir: number; n: number; t: number; tick: number } | null = null;
+  private lastEv = '';
+  /** Hari baru: ambar kemarin hanyut, ambar baru datang ke satu zona yang sudah dilewati. */
+  private tideTurn() {
+    const s = this.s, day = Math.floor(s.clock / C.DAY), top = deepest(s), g = this.w.g, p = this.p; if (s.tide.day === day || !top) return;
+    for (let i = 0; i < g.length; i++) if (g[i] === C.ORE + C.TIDE) g[i] = C.SOFT;
+    const pool = Array.from({ length: top }, (_, i) => i).filter(i => top === 1 || i !== s.tide.zone), zone = pick(pool); s.tide = { day, zone, at: rnd(.45, .12), done: false };
+    const spot = (x: number, y: number) => { const t = this.w.get(x, y); return (t === C.SOFT || t === C.MED || (t === C.EMPTY && !this.w.current(x, y) && Math.abs(x - DOCKX) > 3)) && Math.hypot(x - p.cx, y - p.cy) > 3 && !(x === p.ox && y === p.oy); };
+    for (let n = 0, i = 0; n < C.TIDE_N && i < 900; i++) { // berkelompok tiga-tiga, supaya enak dirangkai jadi kombo
+      const x = (Math.random() * W) | 0, y = OFF + zone * C.ZONE + 4 + ((Math.random() * (C.ZONE - 9)) | 0);
+      for (const [a, b] of [[0, 0], [1, 0], [0, 1]]) if (n < C.TIDE_N && spot(x + a, y + b)) { this.w.set(x + a, y + b, C.ORE + C.TIDE); n++; }
+    }
+    this.hk.sky('Golden Tide', T('Fresh amber washed into {0}. It drifts off at dawn.', T(C.BIOMES[zone].name)), '#ffc24d'); this.hk.tip('tide', T('Amber is worth more the deeper your record is, so the shallows stay worth a visit.'));
+  }
+  get tideLeft() { let n = 0; for (const t of this.w.g) if (t === C.ORE + C.TIDE) n++; return n; }
+  get evPay() { return Math.round(C.EVENT_PAY[deepest(this.s)] * (1 + this.s.tier * .5)); }
+  startEvent(id?: C.EventId) {
+    const s = this.s, top = deepest(s), d = id ? C.EVENTS.find(e => e.id === id)! : pick(C.EVENTS.filter(e => e.id !== this.lastEv)); this.lastEv = d.id; s.tide.done = true;
+    let x = DOCKX, y = 4; if (d.id !== 'whale') {
+      const z = Math.min(top - 1, Math.random() < .6 ? 0 : 1); x = 5 + ((Math.random() * (W - 10)) | 0); y = OFF + Math.max(0, z) * C.ZONE + 10 + ((Math.random() * 38) | 0);
+      for (let j = -1; j <= 1; j++) for (let i = -4; i <= 4; i++) { const t = this.w.get(x + i, y + j); if (t === C.SOFT || t === C.MED || t === C.HARD || t === C.BOULDER || t === C.KELP) this.w.set(x + i, y + j, C.EMPTY); } // ruang terbuka di sekitarnya
+    }
+    this.ev = { d, x, y, dir: 1, n: d.n, t: C.EVENT_TIME, tick: 0 }; this.hk.sky(d.name, d.hint, d.col); this.snd.rise(); this.vibe([40, 40, 40]);
+  }
+  private updateEvent(dt: number) {
+    const s = this.s, p = this.p, st = this.st;
+    if (!this.ev) { if (deepest(s) && !s.tide.done && s.clock % C.DAY / C.DAY >= s.tide.at && this.t > 3) this.startEvent(); return; }
+    const e = this.ev, coin = (n: number) => { n = Math.round(n); this.money(n); this.text(p.x, p.y - .8, `+${n}`, '#ffe45c', true); };
+    if ((e.t -= dt) <= 0) { this.creatures = this.creatures.filter(c => c.d.key !== 'raider'); this.ev = null; this.hk.toast(T('{0} is gone.', T(e.d.name))); return; }
+    if (e.d.id === 'whale') { e.x += e.dir * dt * 1.2; if (e.x > W - 4) e.dir = -1; if (e.x < 3) e.dir = 1; }
+    if (e.d.id === 'raid') {
+      if (Math.abs(p.cy - e.y) < 9 && !this.creatures.some(c => c.d.key === 'raider')) {
+        const free: number[][] = []; for (let y = e.y - 1; y <= e.y + 1; y++) for (let x = e.x - 4; x <= e.x + 4; x++) if (x >= 0 && x < W && !this.w.solid(x, y) && Math.hypot(x - p.x, y - p.y) > 1.5) free.push([Math.hypot(x - p.x, y - p.y), x, y]);
+        for (const [, x, y] of free.sort((q, r) => r[0] - q[0]).slice(0, e.n)) {
+          const c = this.spawnOf({ ...C.RAIDER, dmg: Math.max(12, st.hp * .1) }, x, y); c.hp = c.max = st.power * 2.4; this.creatures.push(c);
+        }
+      }
+      return;
+    }
+    const near = e.d.id === 'wreck' ? Math.abs(p.x - e.x) < 3 && Math.abs(p.y - e.y) < 1.8 : Math.hypot(p.x - e.x, (p.y - e.y) * 1.2) < 3.4;
+    if (!near || (e.tick += dt) < .6) return; e.tick = 0;
+    if (e.d.id === 'wreck') { if (this.load < st.cap) this.collect(C.TIDE, e.x, e.y); else coin(price(s, C.TIDE) * .75); this.chips(e.x + rnd(2, -2), e.y, '#a87848', 6); }
+    else { coin(this.evPay / 12); p.o2 = Math.min(st.o2, p.o2 + st.o2 * .12); this.ring(e.x, e.y, '#a5e8ff', 3); this.snd.gem(C.EVENTS[1].n - e.n); }
+    this.evStep();
+  }
+  private evStep() {
+    const e = this.ev!; if (--e.n > 0) return; const zone = e.d.id === 'whale' ? 0 : C.biomeAt(e.y), pay = this.evPay;
+    this.ev = null; this.money(pay); this.addMat(zone); this.snd.relic(); this.ring(this.p.x, this.p.y, e.d.col, 5); this.vibe([40, 40, 120]);
+    this.hk.toast(T('{0} complete! +{1}', T(e.d.name), pay.toLocaleString('en')), 'quest'); if (e.d.id === 'whale') this.chain(100); this.hk.save();
+  }
+  /** Bahan khas zona `z`, bila ada dan stoknya belum penuh. */
+  private addMat(z: number) { const m = C.MATS[z], s = this.s; if (!m || s.mat[z] >= C.MAT_MAX) return; s.mat[z]++; this.text(this.p.x, this.p.y - 1.5, `+1 ${T(m.name)}`, m.col, true); this.hk.tip('mat', T('You found {0}. Ship evolutions and top modules need a little of it.', T(m.name))); }
   private updateSky(dt: number) {
     const s = this.s, p = this.p, w = this.w; s.clock += dt; this.ink = Math.max(0, this.ink - dt);
     const night = this.night, se = this.season;
@@ -290,6 +347,7 @@ export class Game {
       if (night) { this.hk.sky('Nightfall', 'Fiercer creatures, double bounties, moon pearls.', '#a9c4ff'); this.snd.night(); }
       else { this.creatures = this.creatures.filter(c => !c.d.night); this.items = this.items.filter(i => i.t !== C.MOON); this.hk.sky('Daybreak', 'The night creatures slip away.', '#ffe08a'); this.snd.chest(); }
     }
+    this.tideTurn(); this.updateEvent(dt);
     if (se === 3 && (this.tIce += dt) > 5) { this.tIce = 0; this.freeze(2); }
     if (p.cy < OFF + 3) return;
     if (se === 0 && (this.tKelp += dt) > 1.8) { // tumbuh hanya di terowongan galian, agak jauh dari kapal
@@ -367,7 +425,7 @@ export class Game {
   get picked() { const end = Math.min(C.ZONES * C.ZONE, this.st.safe), from = Math.max(0, end - C.ZONE); let n = 0; for (let i = (OFF + from) * W; i < (OFF + end) * W; i++) if (this.w.g[i] >= C.ORE) n++; return n < 25; }
   newSea(next: boolean) {
     if (next) { this.s.tier++; this.s.won = false; }
-    this.s.seed = (Math.random() * 1e9) | 0; this.s.grid = ''; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.boot(this.s);
+    this.s.seed = (Math.random() * 1e9) | 0; this.s.grid = ''; this.s.tide.day = -1; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.boot(this.s);
   }
   /** Harga level berikutnya; lebih murah selama masih mengejar kapal terbaik. */
   upCost(key: C.UpKey) { const lv = this.s.lv[key], full = C.UPGRADES.find(u => u.key === key)!.cost[lv] ?? 0, off = lv < fleetBest(this.s)[key]; return { full, off, cost: off ? Math.round(full * (1 - C.CATCH_UP)) : full }; }
@@ -508,7 +566,7 @@ export class Game {
   private hardness(t: number, y: number) {
     if (t === C.ICE) return this.st.power * .5; // selalu sekitar setengah detik, apa pun bornya
     if (t === C.KELP) return C.GRADE[C.biomeAt(y)] * .13;
-    const b = t >= C.ORE ? Math.max(C.biomeAt(y), Math.floor((t - C.ORE) / 3)) : C.biomeAt(y), g = C.GRADE[b];
+    const b = t >= C.ORE && t < C.ORE + C.MOON ? Math.max(C.biomeAt(y), Math.floor((t - C.ORE) / 3)) : C.biomeAt(y), g = C.GRADE[b];
     return g * (t === C.SOFT ? .24 : t === C.HARD ? 1.3 : t === C.VENT ? 1.2 : t === C.BOULDER ? 1 : t === C.RELIC ? 2.2 : t === C.HEART ? 5 : t === C.MINE ? .3 : t === C.CHEST ? .7 : t === C.MAGMA ? .5 : .48);
   }
   private drill(x: number, y: number, d: number, dt: number) {
@@ -559,7 +617,7 @@ export class Game {
     if (t >= C.ORE) this.treasure(t - C.ORE, x, y, mine);
     else if (t === C.CHEST) {
       const b = C.biomeAt(y), c = Math.round([45, 170, 520, 1500, 4200][b] * rnd(1.4, .7) * (1 + has(this.s, 'chest')) * (this.season === 2 ? 1.6 : 1) * (1 + this.s.tier * .5));
-      this.money(c); this.snd.chest(); this.text(x, y - .4, `+${c}`, '#ffe45c', true); this.event('chest', 1); this.chain(11); this.ring(x, y, '#ffe45c', 1.6);
+      this.money(c); this.snd.chest(); this.text(x, y - .4, `+${c}`, '#ffe45c', true); this.event('chest', 1); if (Math.random() < C.MAT_CHEST) this.addMat(b); this.chain(11); this.ring(x, y, '#ffe45c', 1.6);
       for (let i = 0; i < 12; i++) this.part({ x, y, vx: rnd(3, -3), vy: rnd(-1, -5), kind: 'spark', col: '#ffd23f', s: .1, life: .7 });
       if (Math.random() < .35) { const g = pick(C.GADGETS); if (this.s.gad[g.key] < C.GAD_MAX) { this.s.gad[g.key]++; this.hk.toast(T('The chest held: {0}!', T(g.name)), 'good'); } }
     } else if (t === C.RELIC) {
@@ -571,6 +629,7 @@ export class Game {
     else if (t === C.HEART) { this.s.won = true; this.money(60000 * (1 + this.s.tier * .5)); this.snd.relic(); this.shake = 1; this.ring(x, y, '#b8ffcf', 6); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.win(); }
   }
   private treasure(ore: number, x: number, y: number, mine: boolean) {
+    if (ore === C.TIDE && Math.random() < C.MAT_AMBER) this.addMat(C.biomeAt(y));
     if (mine && this.load < this.st.cap) {
       this.collect(ore, x, y); let n = this.echoing ? 0 : mod(this.s, 'echo'); if (!n) return;
       this.echoing = true; const q = [[x, y]]; // menjalar ke harta sejenis yang bersentuhan
@@ -726,6 +785,7 @@ export class Game {
     const coin = Math.round(c.d.coin * bounty * C.GRADE[C.biomeAt(c.cy)] * (1 + this.s.tier * .5)); this.money(coin);
     this.text(c.x, c.y - .4, `+${coin}`, '#ffe45c'); this.chips(c.x, c.y, '#ffb3a8', 10, 4); this.snd.coin(); this.event('kill', 1); this.chain(9);
     const st = this.s.stat; st.kill++; if (c.alpha) st.alpha++; if (c.d === C.BOSS) st.boss++;
+    if (c.d.key === 'raider' && this.ev?.d.id === 'raid') { const n = Math.round(this.evPay / 3); this.money(n); this.text(c.x, c.y - 1, `+${n}`, '#ffe45c', true); this.items.push({ x: c.x, y: c.y, t: C.TIDE, vx: 0, vy: 0 }); this.evStep(); }
     const o = mod(this.s, 'hunter'); if (o) { this.p.o2 = Math.min(this.st.o2, this.p.o2 + o); this.text(this.p.x, this.p.y - .8, `+${o} O₂`, '#a5f3ff'); }
   }
   private updateCreatures(dt: number) {

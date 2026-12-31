@@ -66,6 +66,7 @@ export class Renderer {
         if (v === C.MAGMA || v === C.RELIC) lights.push(x + .5, y + .5, v === C.MAGMA ? 1.5 : 1.2, v === C.MAGMA ? .8 : .45);
       } else {
         c.drawImage(S.tile(ts, b, v >= C.ORE ? C.MED : v, vr, m), px, py);
+        if (v === C.ORE + C.TIDE) lights.push(x + .5, y + .5, 1.2, .6);
         if (v >= C.ORE) { c.drawImage(this.ores[v - C.ORE], px, py); const tw = Math.sin(t * 2.4 + hash(x, y) * 40); if (tw > .9) this.spark(px + ts * (.3 + hash(x, y, 3) * .4), py + ts * .3, ts * .22 * (tw - .9) * 10); }
       }
       if (g.dig0.x === x && g.dig0.y === y && g.dig0.k > 0) this.cracks(px, py, g.dig0.k, x + y);
@@ -73,8 +74,13 @@ export class Renderer {
     // Stasiun
     for (let b = 1; b < C.ZONES; b++) { const y = OFF + b * C.ZONE; if (y < y0 - 2 || y > y1 + 2) continue; c.save(); c.translate(X(DOCKX + .5), Y(y + .5)); c.scale(ts, ts); S.station(c, g.s.stations.includes(b), t); c.restore(); }
     this.currents(X, Y, x0, x1, y0, y1);
+    if (g.ev) { // acara
+      const e = g.ev, k = e.d.id;
+      if (k === 'whale') for (const [dx, dy, z] of [[-2.2, -.7, 1.6], [-1.5, .75, 1.3], [0, 0, 3.4]]) { c.save(); c.translate(X(e.x + .5 + dx * e.dir), Y(e.y + .5 + dy + Math.sin(t * .9 + dx) * .15)); c.scale(ts * z * e.dir, ts * z); S.whale(c, t + dx); c.restore(); }
+      if (k === 'wreck') { c.save(); c.globalAlpha = Math.min(1, e.t / 6); c.translate(X(e.x + .5), Y(e.y + .5 + Math.sin(t * .7) * .08)); c.scale(ts, ts); S.wreck(c, t, e.n); c.restore(); lights.push(e.x + .5, e.y + .5, 3, .8); }
+    }
     // Barang melayang, batu jatuh, bom
-    for (const i of g.items) if (i.y > y0 - 1 && i.y < y1 + 1) { c.drawImage(this.ores[i.t], X(i.x) + ts * .12, Y(i.y) + ts * (.12 + Math.sin(t * 3 + i.x) * .05), ts * .76, ts * .76); lights.push(i.x + .5, i.y + .5, i.t === C.MOON ? 1.7 : .7, i.t === C.MOON ? .9 : .4); }
+    for (const i of g.items) if (i.y > y0 - 1 && i.y < y1 + 1) { c.drawImage(this.ores[i.t], X(i.x) + ts * .12, Y(i.y) + ts * (.12 + Math.sin(t * 3 + i.x) * .05), ts * .76, ts * .76); lights.push(i.x + .5, i.y + .5, i.t >= C.MOON ? 1.7 : .7, i.t === C.MOON ? .9 : .4); }
     for (const f of g.falls) if (f.wait <= 0) { c.save(); c.translate(X(f.x), Y(f.y)); c.scale(ts, ts); S.special(c, C.BOULDER, C.biomeAt(Math.floor(f.y)), t, 0, 0); c.restore(); }
     for (const b of g.bombs) {
       const q = 1 - b.t / b.max, r = .3 + Math.sin(t * (12 + q * 30)) * .04; c.fillStyle = `rgba(255,70,50,${.12 + .1 * Math.sin(t * 25)})`; c.beginPath(); c.arc(X(b.x + .5), Y(b.y + .5), b.r * ts, 0, TAU); c.fill();
@@ -135,6 +141,9 @@ export class Renderer {
     for (let i = 0; i < 6; i++) { const x = ((((i + hash(i, 6) * .7) * P / 6 + X(0) + mid + Math.sin(t * .22 + i * 2) * ts) % P) + P) % P - ts * 4.5, w = ts * (.7 + hash(i, 7) * 1.5), q = vh / 2; x2.globalAlpha = .55 + .45 * Math.sin(t * .6 + i * 1.9); x2.beginPath(); x2.moveTo(x - (q - y0) * .3 - w * .4, y0); x2.lineTo(x - (q - y0) * .3 + w * .4, y0); x2.lineTo(x + q * .3 + w, vh); x2.lineTo(x + q * .3 - w, vh); x2.fill(); }
     x2.globalAlpha = 1; const sy = Math.floor(y0 * k); if (l.height <= sy) return; c.globalCompositeOperation = 'lighter'; c.drawImage(l, 0, sy, l.width, l.height - sy, 0, sy / k, l.width / k, (l.height - sy) / k); c.globalCompositeOperation = 'source-over';
   }
+  private amberT = -9; private amberN = 0;
+  /** Sisa ambar, dihitung ulang sekali sedetik saja. */
+  private amber() { if (Math.abs(this.g.t - this.amberT) > 1) { this.amberT = this.g.t; this.amberN = this.g.tideLeft; } return this.amberN; }
   private step = -1; private pulse = 0;
   /** Garis tiap 50 m dan pengukur tipis di tepi kanan: posisi kapal antara permukaan dan dasar palung. */
   private gauge(Y: (n: number) => number) {
@@ -146,6 +155,9 @@ export class Renderer {
     for (let b = 0; b < C.ZONES; b++) { c.strokeStyle = C.BIOMES[b].accent; c.globalAlpha = p.y >= OFF + b * C.ZONE - 6 && p.y < OFF + (b + 1) * C.ZONE ? 1 : .5; c.beginPath(); c.moveTo(x, at(b * C.ZONE) + dpr); c.lineTo(x, at((b + 1) * C.ZONE) - dpr); c.stroke(); }
     c.globalAlpha = 1; c.fillStyle = '#ffd23f'; if (g.s.best > 0) c.fillRect(x - 7 * dpr, at(g.s.best / C.M) - 1.5 * dpr, 14 * dpr, 3 * dpr); // rekor terdalam
     for (const b of g.s.stations) { c.fillStyle = '#06222b'; c.beginPath(); c.arc(x, at(b * C.ZONE), 5 * dpr, 0, TAU); c.fill(); c.fillStyle = '#5cffc4'; c.beginPath(); c.arc(x, at(b * C.ZONE), 3 * dpr, 0, TAU); c.fill(); }
+    // Pasang Emas menyala di zonanya, acara berdenyut di kedalamannya
+    if (g.s.tide.zone >= 0 && this.amber()) { const a = at(g.s.tide.zone * C.ZONE), b = at((g.s.tide.zone + 1) * C.ZONE); c.globalAlpha = .65 + .35 * Math.sin(g.t * 3); c.strokeStyle = '#ffc24d'; c.lineWidth = 2.5 * dpr; c.beginPath(); c.roundRect(x - 7 * dpr, a, 14 * dpr, b - a, 4 * dpr); c.stroke(); c.globalAlpha = 1; c.save(); c.translate(x - 15 * dpr, (a + b) / 2); c.scale(19 * dpr, 19 * dpr); S.ore(c, C.TIDE); c.restore(); }
+    if (g.ev) { const ey = at(g.ev.y - OFF), r = (6 + 2 * Math.sin(g.t * 6)) * dpr; c.fillStyle = '#06222b'; c.beginPath(); c.arc(x, ey, r + 2.5 * dpr, 0, TAU); c.fill(); c.fillStyle = g.ev.d.col; c.beginPath(); c.arc(x, ey, r, 0, TAU); c.fill(); }
     const tq = tracked(g.s)?.g, td = tq?.k === 'depth' ? tq.n / C.M : tq?.k === 'station' ? tq.n * C.ZONE : tq?.k === 'heart' ? C.ZONES * C.ZONE : 0;
     if (td && !met(g.s, tq)) { const fy = at(td); c.strokeStyle = '#fff'; c.lineWidth = 2 * dpr; c.beginPath(); c.moveTo(x, fy); c.lineTo(x - 17 * dpr, fy); c.lineTo(x - 17 * dpr, fy - 13 * dpr); c.stroke(); c.fillStyle = '#ff5a4e'; c.beginPath(); c.moveTo(x - 17 * dpr, fy - 14 * dpr); c.lineTo(x - 28 * dpr, fy - 10 * dpr); c.lineTo(x - 17 * dpr, fy - 6 * dpr); c.fill(); }
     // Label kedalaman menempel di pengukur: membesar tiap 50 m, emas saat memecahkan rekor
@@ -291,6 +303,7 @@ export class Renderer {
         c.font = `800 ${12 * this.dpr}px "Nunito Variable", sans-serif`; c.textAlign = 'center'; c.lineWidth = 3 * this.dpr; c.strokeStyle = '#06222b'; c.fillStyle = '#fff'; const s = `${label} ${Math.round(Math.hypot(x - p.x, y - p.y) * C.M)} m`, tx = Math.max(48 * this.dpr, Math.min(vw - 48 * this.dpr, cx)) - cx; c.strokeText(s, tx, -ts * .46); c.fillText(s, tx, -ts * .46); c.restore();
       };
       for (let b = 1; b < C.ZONES; b++) { const y = OFF + b * C.ZONE; if (!g.s.stations.includes(b) && Math.abs(y - p.cy) < 26) { ptr(DOCKX, y, '#ffd23f', T('Station')); break; } }
+      if (g.ev && Math.abs(g.ev.y - p.cy) < 70) ptr(g.ev.x, g.ev.y, g.ev.d.col, T(g.ev.d.name));
       if (H - p.cy < 40 && !g.s.won) ptr(DOCKX, OFF + C.ZONE * C.ZONES - 1, '#5cffc4', T('Heart'));
       if (sonar) { let best = 1e9, bx = 0, by = 0; for (let i = OFF * W; i < w.g.length; i++) if (w.g[i] === C.RELIC) { const x = i % W, y = (i / W) | 0, d = Math.hypot(x - p.cx, y - p.cy); if (d < best) { best = d; bx = x; by = y; } } if (best < 70) ptr(bx, by, '#fff1a8', T('Relic')); }
     }

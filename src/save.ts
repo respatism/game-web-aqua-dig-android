@@ -1,5 +1,5 @@
 import type { Lang } from './i18n';
-import { GadKey, MODS, ModId, ORES, RELICS, SHIPS, ShipId, UpKey, DOCKX, H, W } from './config';
+import { GadKey, M, MATS, MAT_MAX, MODS, ZONE, ModId, ORES, RELICS, SHIPS, ShipId, UpKey, DOCKX, H, W } from './config';
 
 export type ControlMode = 'stick' | 'dpad' | 'tap';
 export type ContractKind = 'ore' | 'chest' | 'fever' | 'kill' | 'depth';
@@ -12,6 +12,7 @@ export interface Save {
   lvs: Partial<Record<ShipId, Record<UpKey, number>>>; bought: number; // level kapal yang sedang ditambat (`lv` milik kapal yang dipakai), jumlah upgrade yang pernah dibeli
   ship: ShipId; ships: Record<ShipId, number>; mods: Partial<Record<ModId, number>>; on: ModId[]; // Mark tiap kapal (0 = belum punya), tingkat modul, modul terpasang
   stat: Record<StatKey, number>; seen: string[]; quest: string[]; pin: string; // misi selesai dan misi yang dilacak
+  tide: { day: number; zone: number; at: number; done: boolean }; mat: number[]; // pasang dan acara hari ini, stok bahan
   seed: number; grid: string; cargo: number[];
   p: { x: number; y: number; hp: number; o2: number };
   tips: string[];
@@ -25,6 +26,7 @@ export const fresh = (): Save => ({
   gad: { bomb: 2, buoy: 1, sonar: 1, shield: 1, can: 1 },
   relics: [], stations: [], best: 0, tier: 0, won: false, clock: 0, dives: 0, earned: 0, contracts: [], done: 0,
   lvs: {}, bought: 0, ship: 'goldfin', ships: { goldfin: 1, narwhal: 0, hermit: 0, manta: 0, lantern: 0, octo: 0 }, mods: {}, on: [], stat: { boss: 0, alpha: 0, kill: 0, fever: 0 }, seen: [], quest: [], pin: '',
+  tide: { day: -1, zone: -1, at: 0, done: false }, mat: MATS.map(() => 0),
   seed: (Math.random() * 1e9) | 0, grid: '', cargo: ORES.map(() => 0),
   p: { x: DOCKX, y: 1, hp: -1, o2: -1 }, tips: [],
   set: { mode: 'stick', lang: 'en', lefty: false, sfx: true, music: true, vibe: true, pace: 1 },
@@ -59,6 +61,9 @@ export function sanitize(o: any): Save | null {
   if (Array.isArray(o.contracts)) f.contracts = o.contracts.slice(0, 3)
     .filter((c: any) => c && ['ore', 'chest', 'fever', 'kill', 'depth'].includes(c.kind))
     .map((c: any) => ({ kind: c.kind, arg: Math.floor(num(c.arg, 0, ORES.length - 1, 0)), need: num(c.need, 1, 1e5, 1), have: num(c.have, 0, 1e5, 0), pay: num(c.pay, 0, 1e9, 0) }));
+  if (o.tide && typeof o.tide === 'object') f.tide = { day: Math.floor(num(o.tide.day, -1, 1e9, -1)), zone: Math.floor(num(o.tide.zone, -1, 3, -1)), at: num(o.tide.at, 0, 1, 0), done: !!o.tide.done };
+  // Simpanan lama sudah melewati zonanya tanpa sempat mengumpulkan bahan: beri sedikit modal
+  f.mat = MATS.map((_, i) => Math.floor(num(o.mat?.[i], 0, MAT_MAX, !o.mat && f.best >= (i + 1) * ZONE * M ? 2 : 0)));
   f.seed = Math.floor(num(o.seed, 0, 2 ** 31, f.seed)); f.grid = typeof o.grid === 'string' ? o.grid : '';
   f.cargo = ORES.map((_, i) => Math.floor(num(o.cargo?.[i], 0, 99, 0)));
   f.p = { x: Math.floor(num(o.p?.x, 0, W - 1, DOCKX)), y: Math.floor(num(o.p?.y, 0, H - 1, 1)), hp: num(o.p?.hp, -1, 1e4, -1), o2: num(o.p?.o2, -1, 1e4, -1) };

@@ -121,3 +121,10 @@ nav em{right:0!important;top:-3px!important}
 
 .fit{margin:0;padding:10px 0 0;font-size:14px;line-height:1.3;color:#24505a}.fit b{color:var(--ink);font-size:15px}.lvl{font-weight:800}.buy s{display:block;font-size:12px;line-height:1;opacity:.65}
 .map .deep{font-weight:900;color:#ffd23f}
+
+/* Acara, pasang, bahan */
+#quest.ev{background:#b4431f;box-shadow:0 0 0 2px #ffe08a}#quest.ev b::before{background:#ffe08a;border-radius:50%}
+.map .amber{display:flex;align-items:center;gap:5px;font-weight:900;color:#ffd87a}.map .amber img{width:20px;height:20px}
+.mats{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:13px;font-weight:800}.mats span{display:inline-flex;align-items:center;gap:5px}.mats i{width:10px;height:10px;border-radius:3px;rotate:45deg}.mats .no{color:#b3301a}
+.map .max{white-space:nowrap}
+@media (max-width:400px) and (orientation:portrait){#hud .nums{flex-wrap:nowrap;gap:4px}#hud .nums span{padding-left:7px;padding-right:7px;font-size:14px;white-space:nowrap}#depthw{font-size:15px}}

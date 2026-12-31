@@ -47,8 +47,12 @@ export const ORES: Ore[] = [
   { name: 'Ancient Tablet', val: 1700, col: '#a8f0c0', shape: 'tablet', cat: 'artefak' },
   { name: 'Tear of the Gods', val: 2800, col: '#8ff4ff', shape: 'tear', cat: 'permata' },
   { name: 'Moon Pearl', val: 40, col: '#cfe8ff', shape: 'moon', cat: 'laut' }, // hanya muncul malam, nilainya mengikuti kedalaman terbaik
+  { name: 'Tide Amber', val: 20, col: '#ffb52e', shape: 'amber', cat: 'laut' }, // datang bersama Pasang Emas, nilainya juga mengikuti kedalaman terbaik
 ];
 export const MOON = 15;
+export const TIDE = 16;
+/** Pasang Emas: tiap pagi satu zona yang sudah dilewati mendapat ambar baru, hanya untuk hari itu. */
+export const TIDE_VAL = [20, 70, 230, 620, 1700], TIDE_N = 12;
 export const MOON_VAL = [40, 120, 320, 850, 2200];
 
 // ---------- Waktu ----------
@@ -161,6 +165,27 @@ export const CREATURES: CreatureDef[] = [
 ];
 /** Pemburu besar, muncul sekali tiap malam. */
 export const BOSS: CreatureDef = { key: 'maw', name: 'Nightmaw', hp: 4.2, dmg: 22, spd: 2.1, beh: 'worm', zones: [], coin: 170, night: true };
+/** Perompak: kekuatannya mengikuti kapal pemain, jadi tetap seru di perairan dangkal. */
+export const RAIDER: CreatureDef = { key: 'raider', name: 'Raider', hp: 1, dmg: 12, spd: 2.2, beh: 'hunt', zones: [], coin: 20 };
+
+// ---------- Acara perairan dangkal ----------
+export type EventId = 'wreck' | 'whale' | 'raid';
+export interface SeaEvent { id: EventId; name: string; hint: string; col: string; n: number } // n: jumlah langkah sampai selesai
+export const EVENTS: SeaEvent[] = [
+  { id: 'wreck', name: 'Drifting Wreck', hint: 'Stay beside it to haul out the amber before it sinks.', col: '#ffcf7a', n: 8 },
+  { id: 'whale', name: 'Whale Song', hint: 'A pod is passing near the surface. Swim along with it.', col: '#a5e8ff', n: 10 },
+  { id: 'raid', name: 'Raiders', hint: 'Three thieves are hiding loot in the shallows. Drill them.', col: '#ff8d7a', n: 3 },
+];
+export const EVENT_TIME = 110, EVENT_PAY = [80, 350, 1200, 4000, 12000]; // detik bermain; hadiah menurut kedalaman terbaik
+
+// ---------- Bahan ----------
+/** Bahan `i` hanya ada di zona `i`. Sedikit saja yang diperlukan, dan sebagian besar terkumpul sambil lewat. */
+export interface Mat { name: string; col: string }
+export const MATS: Mat[] = [{ name: 'Living Coral', col: '#ff6f7d' }, { name: 'Old Brass', col: '#e0a83c' }, { name: 'Singing Crystal', col: '#62dcff' }];
+export const MAT_MAX = 9, MAT_CHEST = .4, MAT_AMBER = .12;
+export const MARK_MATS = [[1, 1, 0], [2, 1, 1]];
+/** Modul tingkat 3 butuh satu bahan. */
+export const modMats = (m: Mod, rank: number) => MATS.map((_, i) => rank === 2 && MODS.indexOf(m) % 3 === i ? 1 : 0);
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // atas, kanan, bawah, kiri
 
 // ---------- Pencapaian yang membuka kapal dan modul ----------
