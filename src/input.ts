@@ -5,6 +5,8 @@ export class Input {
   mode: ControlMode = 'stick';
   enabled = false;
   /** Mode tap: titik layar yang dituju. `fresh` benar saat jari baru menyentuh, salah saat jari ditahan atau digeser. */
+  /** Ketukan singkat tanpa geser, di semua mode: dipakai untuk mengetuk kapal sendiri. */
+  onTap: (x: number, y: number) => void = () => { };
   onPoint: (x: number, y: number, fresh: boolean) => void = () => { };
   private touch = -1; private pid: number | null = null;
   private bx = 0; private by = 0; private t0 = 0;
@@ -13,6 +15,9 @@ export class Input {
   private lastX = 0; private lastY = 0;
 
   constructor(cv: HTMLElement, private stick: HTMLElement, private pad: HTMLElement, onKey: (k: string) => void) {
+    let tap: { id: number; x: number; y: number; t: number } | null = null;
+    cv.addEventListener('pointerdown', e => { if (this.enabled && e.button === 0) tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() }; });
+    cv.addEventListener('pointerup', e => { const q = tap; if (q?.id !== e.pointerId) return; tap = null; if (this.enabled && performance.now() - q.t < 300 && Math.hypot(e.clientX - q.x, e.clientY - q.y) < 14) this.onTap(q.x, q.y); });
     cv.addEventListener('pointerdown', e => {
       if (!this.enabled || this.pid !== null) return;
       // Mouse selalu memakai klik-tujuan, apa pun mode sentuh yang dipilih
@@ -49,6 +54,7 @@ export class Input {
     addEventListener('keydown', e => {
       if ((e.target as HTMLElement)?.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
       const d = map[e.code];
+      if (e.code === 'Space' && this.enabled) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); } // jangan sampai menekan tombol yang terakhir diklik
       if (d === undefined) { if (!e.repeat) onKey(e.code); return; }
       if (!this.enabled) return;
       e.preventDefault(); if (!this.keys.includes(d)) this.keys.push(d);

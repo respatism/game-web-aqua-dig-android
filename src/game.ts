@@ -11,7 +11,7 @@ const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
 const pick = <T,>(a: T[]) => a[(Math.random() * a.length) | 0];
 export const OPP = [2, 3, 0, 1];
 
-export interface Creature { d: C.CreatureDef; x: number; y: number; cx: number; cy: number; ox: number; oy: number; k: number; moving: boolean; dir: number; hp: number; max: number; hit: number; mad: boolean; wait: number; t: number; alpha: boolean }
+export interface Creature { d: C.CreatureDef; x: number; y: number; cx: number; cy: number; ox: number; oy: number; k: number; moving: boolean; dir: number; hp: number; max: number; hit: number; mad: boolean; wait: number; t: number; alpha: boolean; stun: number }
 export interface Fall { x: number; y: number; wait: number; done?: boolean }
 export interface Bomb { x: number; y: number; t: number; max: number; r: number; mine: boolean }
 export interface Item { x: number; y: number; t: number; vx: number; vy: number }
@@ -29,16 +29,21 @@ export interface Hooks {
 
 export const has = (s: Save, k: C.BonusKey) => s.relics.reduce((a, id) => a + (C.RELICS[id].k === k ? C.RELICS[id].v : 0), 0);
 export const sets = (s: Save) => [0, 1, 2, 3, 4].filter(b => [0, 1, 2].every(i => s.relics.includes(b * 3 + i))).length;
+/** Nilai modul bila terpasang, 0 bila tidak. */
+export const mod = (s: Save, id: C.ModId) => s.on.includes(id) ? C.modOf(id).v[(s.mods[id] ?? 1) - 1] : 0;
+export const goalNow = (s: Save, g: C.Goal) => g.k === 'depth' ? s.best : g.k === 'relic' ? s.relics.length : g.k === 'job' ? s.done : g.k === 'heart' ? s.tier + (s.won ? 1 : 0) : s.stat[g.k];
+export const met = (s: Save, g?: C.Goal) => !g || goalNow(s, g) >= g.n;
+export const slotsOf = (s: Save) => 2 + C.SLOT_AT.filter(g => met(s, g)).length;
 export function statsOf(s: Save): Stats {
-  const l = s.lv;
+  const l = s.lv, q = C.shipOf(s.ship), mk = 1 + (Math.max(1, s.ships[s.ship]) - 1) * .1, pc = (id: C.ModId) => 1 + mod(s, id) / 100;
   return {
-    power: C.T_DRILL[l.drill] * (1 + has(s, 'drill')), o2: Math.round(C.T_O2[l.oxy] * (1 + has(s, 'o2'))), hp: Math.round(C.T_HP[l.hull] * (1 + has(s, 'hp'))),
-    safe: C.T_SAFE[l.hull], cap: C.T_CARGO[l.cargo] + has(s, 'cargo'), speed: C.T_SPEED[l.engine] * (1 + has(s, 'speed')),
-    light: C.T_LIGHT[l.lamp] * (1 + has(s, 'light')), magnet: l.cargo >= 2 ? 2.2 : .75,
+    power: C.T_DRILL[l.drill] * (1 + has(s, 'drill')) * q.power * mk * pc('abyss'), o2: Math.round(C.T_O2[l.oxy] * (1 + has(s, 'o2')) * q.o2 * mk), hp: Math.round(C.T_HP[l.hull] * (1 + has(s, 'hp')) * q.hp * mk),
+    safe: C.T_SAFE[l.hull], cap: Math.round((C.T_CARGO[l.cargo] + has(s, 'cargo')) * q.cap * mk * pc('press')), speed: C.T_SPEED[l.engine] * (1 + has(s, 'speed')) * q.speed * (1 + (mk - 1) / 2) * pc('turbo'),
+    light: C.T_LIGHT[l.lamp] * (1 + has(s, 'light')) * q.light * pc('eyes'), magnet: l.cargo >= 2 ? 2.2 : .75,
   };
 }
 export function price(s: Save, ore: number) {
-  const o = C.ORES[ore], se = C.seasonAt(s.clock); let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5;
+  const o = C.ORES[ore], se = C.seasonAt(s.clock); let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5 + mod(s, 'midas') / 100;
   if (se === 1) m *= 1.15;
   if (se === 3 && o.cat === 'permata') m *= 1.25;
   if ((o.cat === 'laut' || o.cat === 'logam') && s.lv.cargo >= 3) m *= 1.2;
@@ -51,9 +56,12 @@ export class Game {
   w!: World; st!: Stats;
   mode: 'title' | 'play' | 'panel' | 'rise' | 'dead' = 'title';
   t = 0;
-  p = { x: DOCKX, y: 0, cx: DOCKX, cy: 0, ox: DOCKX, oy: 0, k: 1, moving: false, dir: 1, flip: 1, hp: 1, o2: 1, shield: 0, inv: 0, drilling: 0, load: 0, reserve: true, sonar: 0, push: false };
+  p = { x: DOCKX, y: 0, cx: DOCKX, cy: 0, ox: DOCKX, oy: 0, k: 1, moving: false, dir: 1, flip: 1, hp: 1, o2: 1, shield: 0, inv: 0, drilling: 0, load: 0, reserve: true, sonar: 0, push: false, cd: 0, cdMax: 1, uses: 0, shell: 0, slip: 0, flare: 0, dash: 0, phoenix: true };
   creatures: Creature[] = []; falls: Fall[] = []; bombs: Bomb[] = []; items: Item[] = []; parts: Part[] = []; texts: Txt[] = [];
   combo = 0; comboT = 0; fever = 0; feverT = 0; shake = 0; hurtFlash = 0; riseT = 0;
+  /** Efek singkat untuk renderer: tentakel Octo dan petir modul. */
+  arms: { x: number; y: number; t: number }[] = []; bolts: { x: number; y: number; tx: number; ty: number; t: number }[] = [];
+  private tHurt = 0; private tGoal = 0; private dug = 0; private echoing = false; private dashDir = 0;
   private dig = { x: -1, y: -1, k: 0 };
   private tSpawn = 0; private tScan = 0; private tLow = 0; private tClank = 0; private tBub = 0; private tPart = 0; private tSave = 0; private lastBiome = -1; private shown = 0;
   private tKelp = 0; private tQuake = 0; private tIce = 0; private tMoon = 0; private wasNight = false; private wasSeason = -1; private bossDay = -1; ink = 0;
@@ -69,7 +77,8 @@ export class Game {
     this.w = new World(s.seed, C.RELICS.map((_, i) => i).filter(i => !s.relics.includes(i)), s.grid);
     if (fresh) s.grid = this.w.dump();
     while (s.contracts.length < 3) s.contracts.push(this.newContract());
-    this.restat(); this.clear();
+    for (const q of [...C.SHIPS, ...C.MODS]) if (met(s, q.need) && !s.seen.includes(q.id)) s.seen.push(q.id); // simpanan lama: tanpa rentetan pengumuman
+    s.on = s.on.slice(0, slotsOf(s)); this.restat(); this.clear(); this.reload();
     const p = this.p;
     p.hp = s.p.hp > 0 ? Math.min(s.p.hp, this.st.hp) : this.st.hp; p.o2 = s.p.o2 > 0 ? Math.min(s.p.o2, this.st.o2) : this.st.o2;
     if (this.w.solid(s.p.x, s.p.y)) this.place(DOCKX, 0); else this.place(s.p.x, s.p.y);
@@ -77,7 +86,9 @@ export class Game {
     this.lastBiome = s.p.y >= OFF ? C.biomeAt(s.p.y) : -1;
   }
   restat() { this.st = statsOf(this.s); }
-  private clear() { this.creatures = []; this.falls = []; this.bombs = []; this.items = []; this.parts = []; this.texts = []; this.combo = this.fever = this.feverT = 0; }
+  private reload() { const p = this.p; p.cd = p.uses = p.shell = p.slip = p.flare = p.dash = 0; p.phoenix = true; }
+  get markNow() { return Math.max(1, this.s.ships[this.s.ship]); }
+  private clear() { this.arms = []; this.bolts = []; this.creatures = []; this.falls = []; this.bombs = []; this.items = []; this.parts = []; this.texts = []; this.combo = this.fever = this.feverT = 0; }
   place(x: number, y: number) { const p = this.p; p.x = p.cx = p.ox = x; p.y = p.cy = p.oy = y; p.k = 1; p.moving = false; this.dig.x = -1; }
   sync() { // salin keadaan ke simpanan
     const p = this.p; for (const f of this.falls) if (!f.done && f.wait <= 0 && this.w.get(f.x, Math.floor(f.y)) === C.EMPTY) this.w.set(f.x, Math.floor(f.y), C.BOULDER);
@@ -87,13 +98,83 @@ export class Game {
   get zone() { return C.biomeAt(this.p.cy); }
   get grade() { return C.GRADE[this.zone] * (1 + this.s.tier * .3); }
 
+  // ---------- Skill kapal ----------
+  /** Benar bila titik dunia itu tepat di kapal (dan bukan di makhluk yang menempel). */
+  onShip(wx: number, wy: number) { const p = this.p, d = Math.hypot(p.x + .5 - wx, p.y + .5 - wy); return this.mode === 'play' && d < .7 && !this.creatures.some(c => Math.hypot(c.x + .5 - wx, c.y + .5 - wy) < d); }
+  cast() {
+    if (this.mode !== 'play') return;
+    const p = this.p, s = this.s, id = s.ship, mk = this.markNow, st = this.st, q = C.shipOf(id), no = (t: string) => { this.snd.deny(); this.text(p.x, p.y - .7, t, '#ffd3cc'); };
+    if (id === 'goldfin') {
+      if (p.uses >= mk) return no(T('Used up this dive'));
+      if (p.o2 > st.o2 * .95 && (mk < 3 || p.hp > st.hp * .95)) return no(T('Not needed yet'));
+      p.uses++; p.o2 = Math.min(st.o2, p.o2 + 15); if (mk >= 3) p.hp = Math.min(st.hp, p.hp + st.hp * .3);
+      this.text(p.x, p.y - 1.1, '+15 O₂', '#a5f3ff', true); this.ring(p.x, p.y, '#a5f3ff', 2.4); this.snd.bubble();
+      for (let i = 0; i < 16; i++) this.part({ x: p.x + rnd(.5, -.5), y: p.y + rnd(.4, -.4), vx: rnd(1.5, -1.5), vy: rnd(-1, -3), kind: 'bub', s: rnd(.16, .06), life: 1 });
+      return this.hail(q);
+    }
+    if (p.cd > 0) return no(T('{0} s', Math.ceil(p.cd)));
+    if (id === 'narwhal') { p.dash = [6, 9, 12][mk - 1]; this.dashDir = p.dir; this.snd.rise(); this.shake = Math.max(this.shake, .4); }
+    if (id === 'hermit') { p.shell = [4, 6, 8][mk - 1]; this.snd.shield(); this.ring(p.x, p.y, '#ffd9a6', 2); }
+    if (id === 'manta') { p.slip = [5, 7, 9][mk - 1]; this.snd.rise(); this.ring(p.x, p.y, '#96f5ff', 2.4); }
+    if (id === 'lantern') {
+      p.flare = 8; p.sonar = Math.max(p.sonar, 8); this.snd.sonar(); this.snd.fever(); this.ring(p.x, p.y, '#ffe45c', 10);
+      for (const c of [...this.creatures]) if (Math.hypot(c.x - p.x, c.y - p.y) < 10) { c.stun = [3, 5, 5][mk - 1]; if (mk >= 3) { c.hp -= st.power * 2.5; c.hit = .4; if (c.hp <= 0) this.kill(c); } }
+    }
+    if (id === 'octo' && !this.grab([4, 5, 7][mk - 1], mk >= 3)) return no(this.load >= st.cap ? T('Cargo full!') : T('Nothing in reach'));
+    p.cdMax = p.cd = (id === 'narwhal' && mk >= 3 ? 8 : q.cd) * (1 - mod(s, 'clock') / 100); this.hail(q);
+  }
+  private hail(q: C.Ship) { this.text(this.p.x, this.p.y - .8, T(q.skill) + '!', '#fff', true); this.vibe([20, 30, 40]); }
+  private grab(r: number, chests: boolean) {
+    const p = this.p, w = this.w, hit: [number, number, number][] = []; let n = 0;
+    for (let y = p.cy - r; y <= p.cy + r; y++) for (let x = Math.max(0, p.cx - r); x <= Math.min(W - 1, p.cx + r); x++) { const t = w.get(x, y), d = Math.hypot(x - p.x, y - p.y); if (d <= r && (t >= C.ORE || t === C.BUBBLE || (chests && t === C.CHEST))) hit.push([d, x, y]); }
+    this.echoing = true;
+    for (const [, x, y] of hit.sort((a, b) => a[0] - b[0])) {
+      const t = w.get(x, y); if (t >= C.ORE && this.load >= this.st.cap) continue; n++; this.arms.push({ x, y, t: .5 });
+      if (t === C.BUBBLE) this.popBubble(x, y); else if (t === C.CHEST) this.breakTile(x, y, false); else { w.set(x, y, C.EMPTY); this.chips(x, y, this.colOf(t, y), 5); this.collect(t - C.ORE, x, y); }
+    }
+    this.items = this.items.filter(i => { if (this.load >= this.st.cap || Math.hypot(i.x - p.x, i.y - p.y) > r) return true; n++; this.arms.push({ x: i.x, y: i.y, t: .5 }); this.collect(i.t, i.x, i.y); return false; });
+    this.echoing = false; return n;
+  }
+  private updateSkill(dt: number) {
+    const p = this.p;
+    for (const k of ['shell', 'slip', 'flare'] as const) p[k] = Math.max(0, p[k] - dt);
+    if (p.cd > 0 && (p.cd -= dt) <= 0) { p.cd = 0; this.ring(p.x, p.y, '#ffe45c', 1.4); this.snd.click(); }
+    for (const a of this.arms) a.t -= dt; this.arms = this.arms.filter(a => a.t > 0);
+    for (const b of this.bolts) b.t -= dt; this.bolts = this.bolts.filter(b => b.t > 0);
+    if ((this.tGoal += dt) > .5) { this.tGoal = 0; this.goals(); }
+  }
+  /** Mengumumkan kapal, modul, dan slot yang baru terbuka. */
+  private goals() {
+    const s = this.s;
+    for (const q of C.SHIPS) if (!s.seen.includes(q.id) && met(s, q.need)) { s.seen.push(q.id); this.hk.sky(q.name, 'A new ship is waiting in the Hangar.', q.col); this.snd.relic(); return; }
+    for (const m of C.MODS) if (!s.seen.includes(m.id) && met(s, m.need)) { s.seen.push(m.id); this.hk.toast(T('New in the Lab: {0}', T(m.name)), 'good'); this.snd.upgrade(); return; }
+  }
+  getShip(id: C.ShipId) {
+    const q = C.shipOf(id), s = this.s; if (s.ships[id] || !met(s, q.need) || s.money < q.cost) return false;
+    s.money -= q.cost; s.ships[id] = 1; s.ship = id; this.refill(); return true;
+  }
+  setShip(id: C.ShipId) { if (!this.s.ships[id]) return false; this.s.ship = id; this.refill(); return true; }
+  markUp() {
+    const s = this.s, m = s.ships[s.ship]; if (m >= 3 || s.best < C.MARK_DEPTH[m - 1] || s.money < C.MARK_COST[m - 1]) return false;
+    s.money -= C.MARK_COST[m - 1]; s.ships[s.ship]++; this.refill(); return true;
+  }
+  modCost(m: C.Mod) { return m.cost * C.RANK_COST[this.s.mods[m.id] ?? 0]; }
+  buyMod(id: C.ModId) {
+    const m = C.modOf(id), s = this.s, r = s.mods[id] ?? 0, c = this.modCost(m); if (r >= 3 || !met(s, m.need) || s.money < c) return false;
+    s.money -= c; s.mods[id] = r + 1; if (!r && s.on.length < slotsOf(s)) s.on.push(id); this.refill(); return true;
+  }
+  toggleMod(id: C.ModId) {
+    const s = this.s, i = s.on.indexOf(id); if (i < 0 && (!s.mods[id] || s.on.length >= slotsOf(s))) return false;
+    if (i < 0) s.on.push(id); else s.on.splice(i, 1); this.refill(); return true;
+  }
+
   // ---------- Autopilot (mode tap) ----------
   goal: { x: number; y: number; c?: Creature; home?: boolean } | null = null; path: number[] = []; waiting = false;
   private want = -1; private halted = false; private calm = new Set<Creature>(); private warned = { air: false, full: false, deep: false };
 
   /** Menuju titik dunia. Tap baru berarti pemain sudah melihat bahaya di sekitar, jadi makhluk yang sudah dekat tidak menghentikan kapal lagi. */
   goTo(wx: number, wy: number, fresh: boolean) {
-    if (this.mode !== 'play') return;
+    if (this.mode !== 'play' || (fresh && this.onShip(wx, wy))) return; // ketukan di kapal sendiri memakai skill
     const p = this.p; let x = Math.max(0, Math.min(W - 1, Math.floor(wx))), y = Math.max(0, Math.min(H - 1, Math.floor(wy)));
     if (fresh) {
       this.halted = false; this.calm = new Set(this.creatures.filter(c => Math.hypot(c.x - p.x, c.y - p.y) < 5));
@@ -217,7 +298,7 @@ export class Game {
   }
   private spawnOf(d: C.CreatureDef, x: number, y: number, alpha = false): Creature {
     const hp = d.hp * C.GRADE[C.biomeAt(y)] * (1 + this.s.tier * .3) * (this.night && d !== C.BOSS ? 1.2 : 1) * (alpha ? 2 : 1);
-    return { d, x, y, cx: x, cy: y, ox: x, oy: y, k: 1, moving: false, dir: d.beh === 'drift' ? pick([0, 2]) : pick([1, 3]), hp, max: hp, hit: 0, mad: false, wait: 0, t: rnd(9), alpha };
+    return { d, x, y, cx: x, cy: y, ox: x, oy: y, k: 1, moving: false, dir: d.beh === 'drift' ? pick([0, 2]) : pick([1, 3]), hp, max: hp, hit: 0, mad: false, wait: 0, t: rnd(9), alpha, stun: 0 };
   }
 
   // ---------- Kontrak ----------
@@ -250,7 +331,7 @@ export class Game {
     this.s.cargo.forEach((n, ore) => { if (n) { const sum = Math.round(price(this.s, ore) * n * rate); rows.push({ ore, n, sum }); total += sum; this.s.cargo[ore] = 0; } });
     this.money(total); return { rows, total, rate };
   }
-  refill() { this.restat(); this.p.hp = this.st.hp; this.p.o2 = this.st.o2; this.p.reserve = true; }
+  refill() { this.restat(); this.p.hp = this.st.hp; this.p.o2 = this.st.o2; this.p.reserve = true; this.reload(); }
   dock() {
     this.clear(); this.place(DOCKX, 0); this.p.flip = 1; this.p.dir = 1; this.refill(); this.lastBiome = -1;
     const r = this.sell(); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.dock(r);
@@ -260,6 +341,8 @@ export class Game {
     this.refill(); this.mode = 'play'; this.sync(); this.hk.save();
   }
   travel(b: number) { this.clear(); this.place(DOCKX, OFF + b * C.ZONE); this.refill(); this.lastBiome = b - 1; this.mode = 'play'; this.s.dives++; this.sync(); this.hk.save(); }
+  /** Laut hampir terkuras: saatnya menawarkan perairan baru. */
+  get picked() { let n = 0; for (const t of this.w.g) if (t >= C.ORE) n++; return n < 150; }
   newSea(next: boolean) {
     if (next) { this.s.tier++; this.s.won = false; }
     this.s.seed = (Math.random() * 1e9) | 0; this.s.grid = ''; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.boot(this.s);
@@ -309,7 +392,7 @@ export class Game {
     const p = this.p;
     p.inv = Math.max(0, p.inv - dt); p.shield = Math.max(0, p.shield - dt); p.sonar = Math.max(0, p.sonar - dt);
     p.drilling = Math.max(0, p.drilling - dt * 6); p.push = false;
-    this.updateSky(dt); this.input.update(dt); this.move(dt);
+    this.updateSkill(dt); this.updateSky(dt); this.input.update(dt); this.move(dt);
     if (this.mode !== 'play') return;
     p.x = p.ox + (p.cx - p.ox) * p.k; p.y = p.oy + (p.cy - p.oy) * p.k;
     this.snd.drill(p.push, this.s.lv.drill, this.feverT > 0 ? 1 : p.load);
@@ -328,19 +411,22 @@ export class Game {
   }
 
   private move(dt: number) {
-    const p = this.p; let left = dt;
+    const p = this.p, slip = p.slip > 0; let left = dt;
     this.watch();
     for (let guard = 0; guard < 4 && left > 1e-5; guard++) {
-      const d = this.want = this.steer();
+      if (p.dash > 0 && !p.moving && !this.lance()) p.dash = 0;
+      const d = this.want = p.dash > 0 ? this.dashDir : this.steer();
       if (p.moving) {
         const md = this.dirOf(p.cx - p.ox, p.cy - p.oy);
         if (d === OPP[md] && !this.w.solid(p.ox, p.oy)) { [p.cx, p.ox] = [p.ox, p.cx];[p.cy, p.oy] = [p.oy, p.cy]; p.k = 1 - p.k; this.face(d); }
         const dir = this.dirOf(p.cx - p.ox, p.cy - p.oy);
         let v = this.st.speed * (this.season === 3 ? .92 : 1); const cu = this.w.current(p.cx, p.cy);
-        if (cu && (dir === 1 || dir === 3)) { const along = (dir === 1 ? 1 : -1) === cu; v *= along ? (this.season === 2 ? 2.1 : 1.7) : this.s.lv.engine >= 2 ? (this.season === 2 ? .75 : 1) : this.season === 2 ? .3 : .42; }
+        if (slip) v *= 2;
+        if (cu && (dir === 1 || dir === 3) && !(slip && (dir === 1 ? 1 : -1) !== cu)) { const along = (dir === 1 ? 1 : -1) === cu; v *= along ? (this.season === 2 ? 2.1 : 1.7) : this.s.lv.engine >= 2 ? (this.season === 2 ? .75 : 1) : this.season === 2 ? .3 : .42; }
         if (d < 0 && cu) v = Math.min(v, 2);
         if (dir === 0 && this.s.lv.engine >= 4) v *= 1.5;
         if (this.feverT > 0) v *= 1.15;
+        if (p.dash > 0) v = 24;
         const need = (1 - p.k) / v;
         if (need > left) { p.k += v * left; return; }
         left -= need; p.k = 1; p.moving = false; this.arrive(); if (this.mode !== 'play') return;
@@ -348,7 +434,7 @@ export class Game {
       }
       if (d < 0) {
         const cu = this.w.current(p.cx, p.cy);
-        if (cu && this.s.lv.engine < 2 && !this.w.solid(p.cx + cu, p.cy)) { this.go(p.cx + cu, p.cy); continue; }
+        if (cu && this.s.lv.engine < 2 && !slip && !this.w.solid(p.cx + cu, p.cy)) { this.go(p.cx + cu, p.cy); continue; }
         this.dig.k = Math.max(0, this.dig.k - left); return;
       }
       this.face(d);
@@ -357,6 +443,15 @@ export class Game {
       if (this.w.solid(nx, ny)) { this.drill(nx, ny, d, left); return; }
       this.go(nx, ny);
     }
+  }
+  /** Satu petak terjangan Narwhal: menembus apa pun yang sanggup dibor. */
+  private lance() {
+    const p = this.p, w = this.w, d = this.dashDir, x = p.cx + DX[d], y = p.cy + DY[d], t = w.get(x, y);
+    if (x < 0 || x >= W || y < 0 || t === C.BEDROCK || t === C.STATION || t === C.RELIC || t === C.HEART || t === C.MINE || (t === C.HARD && this.s.lv.drill < C.HARD_REQ[C.biomeAt(y)])) return false;
+    if (C.isSolid(t)) { this.breakTile(x, y, t !== C.MAGMA); this.shake = Math.max(this.shake, .3); }
+    if (p.dash <= .5) return false;
+    p.dash = p.dash > 1 ? p.dash - 1 : .5; // .5 = petak terakhir, tetap secepat terjangan
+    this.go(x, y); this.face(d); return true;
   }
   private dirOf(dx: number, dy: number) { return dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3; }
   private face(d: number) { this.p.dir = d; if (d === 1) this.p.flip = 1; if (d === 3) this.p.flip = -1; }
@@ -420,11 +515,20 @@ export class Game {
   }
   colOf(t: number, y: number) { const b = C.BIOMES[C.biomeAt(y)]; return t >= C.ORE ? C.ORES[t - C.ORE].col : t === C.HARD || t === C.VENT ? b.hard : t === C.MAGMA ? '#ff8a2e' : t === C.KELP ? '#58c06a' : t === C.ICE ? '#d8f6ff' : t === C.SOFT ? b.soft : b.med; }
 
+  /** Modul Storm Coil: petir menyambar makhluk dulu, lalu harta terdekat. */
+  private storm(n: number) {
+    const p = this.p, bolt = (tx: number, ty: number) => { this.bolts.push({ x: p.x, y: p.y, tx, ty, t: .28 }); this.sparks(tx, ty, 0, 5); };
+    for (const c of [...this.creatures].filter(c => Math.hypot(c.x - p.x, c.y - p.y) < 6).slice(0, n)) { n--; bolt(c.x, c.y); c.hp -= this.st.power * 1.6; c.hit = .3; if (c.hp <= 0) this.kill(c); }
+    const ore: number[][] = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (this.w.get(p.cx + x, p.cy + y) >= C.ORE) ore.push([Math.hypot(x, y), p.cx + x, p.cy + y]);
+    for (const [, x, y] of ore.sort((a, b) => a[0] - b[0]).slice(0, n)) { bolt(x, y); this.breakTile(x, y, true); }
+    this.snd.boom(); this.shake = Math.max(this.shake, .25);
+  }
   breakTile(x: number, y: number, mine: boolean) {
     const t = this.w.get(x, y), w = this.w; if (t === C.EMPTY || t === C.BEDROCK || t === C.STATION || (t === C.HEART && !mine)) return;
     w.set(x, y, C.EMPTY); this.chips(x, y, this.colOf(t, y), t === C.SOFT ? 7 : 11);
     this.part({ x, y, vy: -1.6, kind: 'bub', s: rnd(.13, .06), life: 1.1 });
     if (t === C.BUBBLE) return;
+    if (mine && !this.echoing && mod(this.s, 'storm') && ++this.dug >= 12) { this.dug = 0; this.echoing = true; this.storm(mod(this.s, 'storm')); this.echoing = false; }
     if (mine) { this.snd.crack(t === C.HARD || t === C.BOULDER); if (t !== C.SOFT) this.shake = Math.max(this.shake, .12); }
     if (t >= C.ORE) this.treasure(t - C.ORE, x, y, mine);
     else if (t === C.CHEST) {
@@ -441,12 +545,18 @@ export class Game {
     else if (t === C.HEART) { this.s.won = true; this.money(60000 * (1 + this.s.tier * .5)); this.snd.relic(); this.shake = 1; this.ring(x, y, '#b8ffcf', 6); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.win(); }
   }
   private treasure(ore: number, x: number, y: number, mine: boolean) {
-    if (mine && this.load < this.st.cap) this.collect(ore, x, y);
+    if (mine && this.load < this.st.cap) {
+      this.collect(ore, x, y); let n = this.echoing ? 0 : mod(this.s, 'echo'); if (!n) return;
+      this.echoing = true; const q = [[x, y]]; // menjalar ke harta sejenis yang bersentuhan
+      for (let i = 0; i < q.length && n > 0; i++) for (let d = 0; d < 4 && n > 0; d++) { const a = q[i][0] + DX[d], b = q[i][1] + DY[d]; if (this.w.get(a, b) === C.ORE + ore) { n--; q.push([a, b]); this.breakTile(a, b, true); } }
+      this.echoing = false;
+    }
     else { this.items.push({ x, y, t: ore, vx: rnd(1, -1), vy: rnd(0, -1) }); if (this.items.length > 80) this.items.shift(); if (mine) this.full(); }
   }
   private full() { if (this.t - this.shown > 4) { this.shown = this.t; this.hk.toast(T('Cargo full! Head back to the dock or a station.'), 'warn'); this.snd.deny(); } }
   private collect(ore: number, x: number, y: number) {
-    this.s.cargo[ore]++; this.chain(7); this.snd.gem(this.combo); this.event('ore', 1, ore);
+    this.s.cargo[ore]++; if (Math.random() * 100 < mod(this.s, 'idol') && this.load < this.st.cap) { this.s.cargo[ore]++; this.event('ore', 1, ore); this.text(x, y + .3, '×2', '#a6f08a', true); }
+    this.p.o2 = Math.min(this.st.o2, this.p.o2 + mod(this.s, 'gill')); this.chain(7); this.snd.gem(this.combo); this.event('ore', 1, ore);
     this.part({ x, y, kind: 'ore', o: ore, life: .55, s: .7 });
     const o = C.ORES[ore]; this.text(x, y - .3, T(o.name), o.col);
     if (this.feverT > 0) { const c = Math.ceil(price(this.s, ore) * .5); this.money(c); this.text(x, y - .8, `+${c}`, '#ffe45c'); }
@@ -456,20 +566,22 @@ export class Game {
   private chain(f: number) {
     this.combo++; this.comboT = 6; if (this.combo === 3) this.hk.tip('combo', T('Combo! Keep finding treasure to fill the Fever bar.'));
     if (this.feverT > 0) return;
-    this.fever += f; if (this.fever >= 100) { this.fever = 100; this.feverT = this.feverLen; this.snd.fever(); this.hk.toast(T('FEVER! Lightning drill and bonus coins.'), 'good'); this.ring(this.p.x, this.p.y, '#ffe45c', 4); this.event('fever', 1); this.vibe([30, 30, 30, 30, 60]); }
+    this.fever += f; if (this.fever >= 100) { this.fever = 100; this.feverT = this.feverLen; this.snd.fever(); this.hk.toast(T('FEVER! Lightning drill and bonus coins.'), 'good'); this.ring(this.p.x, this.p.y, '#ffe45c', 4); this.event('fever', 1); this.s.stat.fever++; this.vibe([30, 30, 30, 30, 60]); }
   }
-  private heat() { return this.s.lv.hull >= 4 ? .4 : 1; }
+  private heat() { return (this.s.lv.hull >= 4 ? .4 : 1) * (1 - mod(this.s, 'thermal') / 100); }
 
   hurt(n: number, cause: string, mul = 1) {
-    const p = this.p; if (p.inv > 0 || this.mode !== 'play') return;
-    if (p.shield > 0) { this.ring(p.x, p.y, '#fff', 1.2); p.inv = .4; return; }
+    const p = this.p; if (p.inv > 0 || p.dash > 0 || mul <= 0 || this.mode !== 'play') return;
+    if (p.shield > 0 || p.shell > 0) { this.ring(p.x, p.y, '#fff', 1.2); p.inv = .4; return; }
     // Kerusakan naik lebih landai daripada kekerasan blok
     const v = n * mul * (1 + this.zone * .45) * (1 + this.s.tier * .3) * (1 - has(this.s, 'armor'));
-    p.hp -= v; p.inv = 1; this.shake = Math.max(this.shake, .45); this.hurtFlash = 1; this.snd.hurt(); this.vibe(60); this.text(p.x, p.y - .6, `-${Math.round(v)}`, '#ff8d84', true);
+    p.hp -= v; p.inv = 1; this.tHurt = this.t; this.shake = Math.max(this.shake, .45); this.hurtFlash = 1; this.snd.hurt(); this.vibe(60); this.text(p.x, p.y - .6, `-${Math.round(v)}`, '#ff8d84', true);
     if (p.hp <= 0) this.die(cause);
   }
   private die(cause: string) {
     if (this.mode !== 'play') return;
+    const ph = mod(this.s, 'phoenix'), q = this.p;
+    if (ph && q.phoenix) { q.phoenix = false; q.hp = this.st.hp * ph / 100; q.o2 = Math.max(q.o2, this.st.o2 * .4); q.inv = 2; q.shield = Math.max(q.shield, 3); this.ring(q.x, q.y, '#ff9d4d', 4); this.snd.fever(); this.shake = 1; this.hk.toast(T('Phoenix Cell! You get one more chance.'), 'good'); return; }
     let lost = 0; this.s.cargo = this.s.cargo.map(n => { const keep = Math.floor(n / 2); lost += n - keep; return keep; });
     this.mode = 'dead'; this.input.reset(); this.snd.drill(false, 0, 0); this.snd.boom(); this.shake = 1; this.vibe([120, 60, 200]); this.chips(this.p.x, this.p.y, '#ffc933', 24, 5);
     this.p.hp = 0; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.s.grid = this.w.dump(); this.hk.save(); this.hk.dead(cause, lost);
@@ -480,15 +592,17 @@ export class Game {
     else {
       let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
       if (this.season === 1) r *= 1.18;
+      if (p.slip > 0 && this.markNow >= 3) r = 0;
       p.o2 -= dt * r;
     }
+    if (mod(this.s, 'patch') && this.t - this.tHurt > 5 && p.o2 > 0 && !this.crushed && p.hp > 0) p.hp = Math.min(st.hp, p.hp + dt * st.hp * mod(this.s, 'patch') / 100);
     if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', T('Oxygen is low! Find a bubble or use the buoy.')); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
     if (p.o2 <= 0) {
       if (lv.oxy >= 4 && p.reserve) { p.reserve = false; p.o2 = st.o2 * .3; this.hk.toast(T('Reserve lung kicked in!'), 'good'); this.snd.bubble(); }
       else { p.o2 = 0; p.hp -= dt * st.hp * .16; this.hurtFlash = Math.max(this.hurtFlash, .5); if (p.hp <= 0) return this.die(T('You ran out of oxygen')); }
     }
     const over = p.cy - OFF - st.safe;
-    if (over > 0 && p.shield <= 0) {
+    if (over > 0 && p.shield <= 0 && p.shell <= 0) {
       p.hp -= dt * (2.5 + over * .22); this.shake = Math.max(this.shake, .06);
       if (this.t - this.shown > 5) { this.shown = this.t; this.hk.toast(T('The pressure is crushing you! Your hull needs an upgrade.'), 'warn'); this.snd.rumble(); }
       if (p.hp <= 0) this.die(T('The pressure crushed you'));
@@ -581,28 +695,32 @@ export class Game {
     }
   }
   private kill(c: Creature) {
-    const bounty = (this.night ? 2 : 1) * (c.alpha ? 3 : 1);
+    const bounty = (this.night ? 2 * (1 + mod(this.s, 'eyes') / 100) : 1) * (c.alpha ? 3 : 1);
     const i = this.creatures.indexOf(c); if (i < 0) return; this.creatures.splice(i, 1);
     const coin = Math.round(c.d.coin * bounty * C.GRADE[C.biomeAt(c.cy)] * (1 + this.s.tier * .5)); this.money(coin);
     this.text(c.x, c.y - .4, `+${coin}`, '#ffe45c'); this.chips(c.x, c.y, '#ffb3a8', 10, 4); this.snd.coin(); this.event('kill', 1); this.chain(9);
+    const st = this.s.stat; st.kill++; if (c.alpha) st.alpha++; if (c.d === C.BOSS) st.boss++;
+    const o = mod(this.s, 'hunter'); if (o) { this.p.o2 = Math.min(this.st.o2, this.p.o2 + o); this.text(this.p.x, this.p.y - .8, `+${o} O₂`, '#a5f3ff'); }
   }
   private updateCreatures(dt: number) {
     const p = this.p, dir = this.want;
     for (const c of [...this.creatures]) {
-      c.t += dt; c.hit = Math.max(0, c.hit - dt); c.wait -= dt;
+      c.t += dt; c.hit = Math.max(0, c.hit - dt); c.wait -= dt; c.stun = Math.max(0, c.stun - dt);
       const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
-      const seen = d < (c.d === C.BOSS ? 14 : (c.d.beh === 'hunt' ? 7 : 6) + (this.night ? 2 : 0)) && p.cy >= OFF;
+      const seen = d < (c.d === C.BOSS ? 14 : (c.d.beh === 'hunt' ? 7 : 6) + (this.night ? 2 : 0)) && p.cy >= OFF && p.slip <= 0 && c.stun <= 0;
       c.mad = c.d.beh === 'patrol' ? seen && Math.abs(dy) < .6 && this.clearRow(c.cx, p.cx, c.cy) : c.d.beh !== 'drift' && seen;
-      if (!c.moving && c.wait <= 0) this.think(c, dx, dy);
-      if (c.moving) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1) * (this.night ? 1.12 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
+      if (!c.moving && c.wait <= 0 && c.stun <= 0) this.think(c, dx, dy);
+      if (c.moving && c.stun <= 0) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1) * (this.night ? 1.12 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
       c.x = c.ox + (c.cx - c.ox) * c.k; c.y = c.oy + (c.cy - c.oy) * c.k;
       // Bor adalah senjata: makhluk di depan mata bor terluka
       const front = dir >= 0 && dir === p.dir && (dx * -DX[dir] + dy * -DY[dir]) > .15 && Math.abs(dx * DY[dir]) + Math.abs(dy * DX[dir]) < .6;
+      if (p.dash > 0 && d < 1.15) { c.hp -= this.st.power * 4; c.hit = .3; this.sparks(c.x, c.y, dir, 6); if (c.hp <= 0) this.kill(c); else { c.stun = 1; p.dash = 0; } continue; }
       if (front && d < 1.25) {
-        c.hp -= dt * this.st.power * 2.4 * (1 + has(this.s, 'attack')) * (this.feverT > 0 ? 2.5 : 1); c.hit = .12; p.drilling = 1; p.push = true; this.sparks((c.x + p.x) / 2, (c.y + p.y) / 2, dir, 1);
+        c.hp -= dt * this.st.power * 2.4 * (1 + has(this.s, 'attack') + mod(this.s, 'ram') / 100) * (this.feverT > 0 ? 2.5 : 1); c.hit = .12; p.drilling = 1; p.push = true; this.sparks((c.x + p.x) / 2, (c.y + p.y) / 2, dir, 1);
         if (c.hp <= 0) { this.kill(c); continue; }
         if (Math.random() < dt * 5) this.bounce(c, dir);
-      } else if (d < .7) {
+      } else if (d < .7 && c.stun <= 0) {
+        if (p.shell > 0 && this.markNow >= 3) { c.hp -= this.st.power * 1.5; c.hit = .3; }
         if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
         if (c.d.key === 'squid' && p.inv <= 0 && p.shield <= 0) { this.ink = 5; this.hk.tip('ink', T('Ink! Your lamp is smothered for a few seconds.')); }
         this.hurt(c.d.dmg * (c.alpha ? 1.3 : 1), T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;

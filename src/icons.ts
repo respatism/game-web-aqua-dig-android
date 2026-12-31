@@ -13,6 +13,22 @@ export const relicIcon = (i: number, known: boolean) => make(`r${i}${known}`, c 
 }, 144);
 const FOCUS: Record<C.UpKey, [number, number, number]> = { drill: [.4, .03, 1.7], oxy: [-.08, -.2, 1.6], hull: [.02, 0, .85], cargo: [-.05, .16, 1.5], engine: [-.38, 0, 1.6], lamp: [.24, -.14, 1.8] };
 export const upIcon = (k: C.UpKey, look: S.Look) => make(`u${k}${JSON.stringify(look)}`, c => { const [x, y, z] = FOCUS[k]; c.scale(z, z); c.translate(-x, -y); S.sub(c, look, 1.05, 0, false); });
+/** Kapal di Hangar; `dark` menampilkan siluetnya saja. */
+export const hullIcon = (id: C.ShipId, look: S.Look, mark: number, dark: boolean) => make(`h${id}${mark}${dark}${dark ? '' : JSON.stringify(look)}`, c => {
+  c.scale(.72, .72); if (id === 'narwhal') { c.scale(.88, .88); c.translate(-.1, 0); } S.sub(c, dark ? { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 } : look, 1.05, 0, false, S.YAW, 0, id, dark ? 1 : mark);
+  if (dark) { c.globalCompositeOperation = 'source-in'; c.fillStyle = '#062630'; c.fillRect(-2, -2, 4, 4); }
+}, 160);
+const SYM: Record<C.ModId, string> = { // garis 24x24
+  echo: 'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13', ram: 'M4 19 12 4l8 15M8.5 19l3.5-7 3.5 7', gill: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11M9.5 14.5a2.7 2.7 0 0 0 2.5 2.5',
+  patch: 'M12 5v14M5 12h14', clock: 'M12 7v5l3.5 2M20 12a8 8 0 1 1-2.6-5.9M20 3v4.5h-4.5', idol: 'M12 3l2.6 5.7 6.2.7-4.6 4.2 1.3 6.1L12 16.600l-5.5 3.1 1.3-6.100L3.2 9.400l6.2-.7z', turbo: 'M4 5l7 7-7 7M12 5l7 7-7 7',
+  eyes: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12M12 9.500v5', thermal: 'M12 3c1 4 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2.5 1.5-3.5 2-5.5 1.5 1 2 2 2 3.5 1.5-2 2-5 1.5-9', hunter: 'M4 5c2 1 3 3 3 6 0 4 1 6 1 8 3-3 4-6 4-9 0 3 1 6 4 9 0-2 1-4 1-8 0-3 1-5 3-6',
+  storm: 'M13 2.5 5 13.500h6l-1 8 8-11h-6z', midas: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v8M14.5 9.500c-1-1-5-1.2-5 .8s5 1.3 5 3.4-4 1.9-5 .8', press: 'M5 9l7-4 7 4v7l-7 4-7-4zM5 9l7 4 7-4M12 13v7', abyss: 'M5 5h14l-7 16zM7 9.500h10M9 14h6', phoenix: 'M12 20C5 15 3 12 3 8.500A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.500C21 12 19 15 12 20M7 11h3l1.5-3 2 5 1-2H17',
+};
+export const modIcon = (m: C.Mod, on: boolean) => make(`m${m.id}${on}`, c => {
+  c.lineJoin = c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * Math.PI / 3) * .42, Math.sin(i * Math.PI / 3) * .42); c.closePath();
+  c.lineWidth = .1; c.strokeStyle = on ? S.shade(m.col, -.45) : '#7d9a9c'; c.stroke(); c.fillStyle = on ? m.col : '#9db6b6'; c.fill();
+  c.scale(.024, .024); c.translate(-12, -12); c.lineWidth = 2.3; c.strokeStyle = on ? '#fff' : '#dbe8e6'; c.stroke(new Path2D(SYM[m.id]));
+});
 export const gadIcon = (k: C.GadKey) => make('g' + k, c => {
   const T = Math.PI * 2, ci = (x: number, y: number, r: number, f: string) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, T); c.fill(); }, bx = (x: number, y: number, w: number, h: number, r: number, f: string) => { c.fillStyle = f; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
   if (k === 'bomb') { bx(-.09, -.4, .18, .16, .03, '#5b7380'); ci(0, .07, .34, '#0b1d25'); ci(0, .06, .3, '#2c424e'); c.fillStyle = '#ff5a4e'; c.fillRect(-.3, .03, .6, .1); ci(-.11, -.08, .06, '#7f9aa7'); c.strokeStyle = '#ffd23f'; c.lineWidth = .05; c.lineCap = 'round'; c.beginPath(); c.moveTo(.02, -.4); c.quadraticCurveTo(.16, -.48, .24, -.36); c.stroke(); ci(.25, -.33, .055, '#ff9238'); }

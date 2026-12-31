@@ -33,6 +33,8 @@ Buka alamat "Di HP" yang tercetak, misalnya `http://192.168.1.5:8080`. Alamat `h
 
 ## Cara bermain
 - Tabrakkan bor ke blok untuk menggali. Naik ke kapal induk untuk menjual, mengisi oksigen, dan upgrade.
+- Enam kapal dengan skill sendiri, dibuka bertahap lewat kedalaman, pekerjaan, Nightmaw, dan relik. Kapal terkunci hanya tampak sebagai siluet di Hangar. Ketuk kapal sendiri (atau Spasi di PC) untuk memakai skill.
+- Tiap kapal bisa naik ke Mark II (200 m) dan Mark III (400 m). Lab berisi 15 modul bertingkat 3 yang terbuka lewat pencapaian, dengan 2 sampai 5 slot.
 - Kontrol: joystick mengambang, D-pad, atau tap tujuan (kapal mencari jalan sendiri ke titik yang disentuh dan berhenti bila ada bahaya) (ganti di menu Jeda, begitu juga bahasa Inggris/Indonesia). Keyboard: panah/WASD, `1`-`5` untuk alat, `Esc` untuk jeda.
 - Bor adalah senjata: hadapkan ke makhluk untuk melawannya.
 - Batu bulat jatuh bila bawahnya kosong. Pancing makhluk ke bawahnya.

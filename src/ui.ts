@@ -1,5 +1,5 @@
 import * as C from './config';
-import { Game, Receipt, Stats, sets, statsOf } from './game';
+import { Game, Receipt, Stats, goalNow, met, mod, sets, slotsOf, statsOf } from './game';
 import { Contract, ControlMode, decode, encode, fresh, store } from './save';
 import * as I from './icons';
 import { sub, tile } from './sprites';
@@ -13,10 +13,10 @@ const fmt = (n: number) => Math.round(n).toLocaleString(loc());
 const dec = (n: number, d = 1) => n.toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const short = (n: number) => n < 1e5 ? fmt(n) : n < 1e6 ? dec(n / 1e3, 0) + T('K') : dec(n / 1e6, n < 1e7 ? 2 : 1) + T('M');
 const coin = '<i class="coin"></i>';
-type Tab = 'up' | 'gad' | 'mus' | 'con' | 'map';
+type Tab = 'up' | 'ship' | 'lab' | 'gad' | 'mus' | 'con' | 'map';
 
 export class UI {
-  g!: Game; private tab: Tab = 'up'; private receipt: Receipt | null = null; private raf = 0; private last: Record<string, string> = {}; private confirm = '';
+  g!: Game; private tab: Tab = 'up'; private pick: C.ShipId = 'goldfin'; private receipt: Receipt | null = null; private raf = 0; private last: Record<string, string> = {}; private confirm = '';
   private toastT = 0; private tipT = 0; private tips: string[] = [];
   constructor(private input: Input, private snd: Sound) {
     document.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (!b) return; this.act(b.dataset.a!, b.dataset.v ?? '', b); if (e.detail) b.blur(); }); // fokus dilepas supaya Enter tidak mengulang pembelian terakhir
@@ -36,6 +36,7 @@ export class UI {
   get pc() { return document.body.classList.contains('pc'); }
   key(code: string) {
     if (code === 'KeyH') this.g.goHome();
+    if (code === 'Space' && this.g.mode === 'play') this.g.cast();
     if (code === 'KeyM') this.act('mute');
     if (code === 'KeyF' && document.fullscreenEnabled) this.act('full');
     if (code === 'Enter' && document.activeElement?.tagName !== 'BUTTON' && document.activeElement?.tagName !== 'SUMMARY') document.querySelector<HTMLElement>('.panel:not([hidden]) .big')?.click();
@@ -73,15 +74,15 @@ export class UI {
   // ---------- Panel ----------
   private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; if (id) this.input.reset(); this.confirm = ''; }
   title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
-  dock(r: Receipt) { this.receipt = r; if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); }
+  dock(r: Receipt) { this.receipt = r; if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('This sea is almost picked clean. Find new waters under Routes.'), 'good'); }
   private drawDock() {
     const s = this.g.s; this.put('d-money', fmt(s.money));
     const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;
     const se = C.SEASONS[this.g.season], ni = this.g.night; $('d-sky').innerHTML = `<img src="${I.seasonIcon(this.g.season)}" alt=""><p><b>${this.skyName()}</b>${T(se.bad)} ${T(se.good)}</p><button class="alt" data-a="rest" data-v="${ni ? 'day' : 'night'}"><img src="${I.sunIcon(!ni)}" alt="">${ni ? T('Sleep till dawn') : T('Wait for night')}</button>`;
-    const done = s.contracts.filter(c => c.have >= c.need).length;
-    $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Jobs')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${k === 'con' && done ? `<em>${done}</em>` : ''}</button>`).join('');
-    $('d-body').innerHTML = { up: () => this.vUp(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
-    $('d-pre').hidden = this.tab !== 'up';
+    const badge: Partial<Record<Tab, number>> = { con: s.contracts.filter(c => c.have >= c.need).length, ship: C.SHIPS.filter(q => this.canGet(q)).length, map: +this.g.picked, lab: C.MODS.filter(m => !s.mods[m.id] && met(s, m.need) && s.money >= this.g.modCost(m)).length };
+    $('d-tabs').innerHTML = ([['up', T('Upgrades')], ['ship', T('Hangar')], ['lab', T('Lab')], ['gad', T('Gear')], ['mus', T('Museum')], ['con', T('Jobs')], ['map', T('Routes')]] as [Tab, string][]).map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${k === this.tab}">${n}${badge[k] ? `<em>${badge[k]}</em>` : ''}</button>`).join('');
+    $('d-body').innerHTML = { up: () => this.vUp(), ship: () => this.vShip(), lab: () => this.vLab(), gad: () => this.vGad(), mus: () => this.vMus(), con: () => this.vCon(), map: () => this.vMap() }[this.tab]();
+    $('dock').dataset.tab = this.tab; $('d-pre').hidden = this.tab !== 'up' && this.tab !== 'ship'; $('d-pre').classList.toggle('hang', this.tab === 'ship');
   }
   private btn(a: string, v: string, cost: number) { const ok = this.g.s.money >= cost; return `<button class="buy" data-a="${a}" data-v="${v}" ${ok ? '' : 'aria-disabled="true"'}>${short(cost)} ${coin}</button>`; }
   private vUp() {
@@ -92,6 +93,29 @@ export class UI {
       return `<li><img class="ic" src="${I.upIcon(u.key, look)}" alt=""><div><h3>${T(u.name)} <small>${max ? T(u.tiers[5]) : `${T(u.tiers[lv])} → ${T(u.tiers[lv + 1])}`}</small></h3><p>${T(max ? u.perks[5] : u.perks[lv + 1])}</p><div class="pips" aria-label="${T('Level {0} of 5', lv)}">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}<span>${max ? val(u.key, this.g.st) : `${val(u.key, this.g.st)} → ${val(u.key, next)}`}</span></div></div>${max ? `<b class="max">${T('Max')}</b>` : this.btn('up', u.key, u.cost[lv])}</li>`;
     }).join('') + '</ul>';
   }
+  private goalText(g: C.Goal) { return ({ depth: T('Reach {0} m', g.n), relic: T('Find {0} relics', g.n), job: T('Finish {0} jobs', g.n), boss: T('Defeat the Nightmaw {0}×', g.n), alpha: T('Defeat {0} Alphas', g.n), kill: T('Defeat {0} creatures', g.n), fever: T('Trigger Fever {0} times', g.n), heart: T('Find the Heart of the Abyss') })[g.k]; }
+  private goalBar(g: C.Goal) { const n = Math.min(g.n, goalNow(this.g.s, g)); return `<div class="goal"><span>${this.goalText(g)}</span><b>${fmt(n)}/${fmt(g.n)}</b><div class="prog"><i style="width:${n / g.n * 100}%"></i></div></div>`; }
+  private canGet(q: C.Ship) { const s = this.g.s; return !s.ships[q.id] && met(s, q.need) && s.money >= q.cost; }
+  private vShip() {
+    const s = this.g.s, q = C.shipOf(this.pick), mk = s.ships[q.id], open = met(s, q.need), known = !!mk || open;
+    const fleet = `<div class="fleet">${C.SHIPS.map(k => { const kn = !!s.ships[k.id] || met(s, k.need); return `<button data-a="pick" data-v="${k.id}" aria-pressed="${k.id === q.id}" aria-label="${kn ? T(k.name) : T('Unknown ship')}"><img src="${I.hullIcon(k.id, s.lv, Math.max(1, s.ships[k.id]), !kn)}" alt="">${this.canGet(k) ? '<em>!</em>' : ''}${k.id === s.ship ? `<i>${T('In use')}</i>` : ''}</button>`; }).join('')}</div>`;
+    if (!known) return `${fleet}<div class="berth"><h3>${T('Unknown ship')}</h3><p class="tease">${T(q.tease)}</p>${this.goalBar(q.need!)}<p>${q.cost ? T('Then {0} coins to bring it in.', fmt(q.cost)) : T('It joins you for free once you do this.')}</p></div>`;
+    const m = Math.max(1, mk), pc = (n: number) => Math.round(n * (1 + (m - 1) * .1) * 100), st: [string, number][] = [[T('Drill'), pc(q.power)], [T('Speed'), Math.round(q.speed * (1 + (m - 1) * .05) * 100)], [T('Hull'), pc(q.hp)], [T('Cargo'), pc(q.cap)], [T('Oxygen'), pc(q.o2)]];
+    const mark = (i: 0 | 1) => { const has = mk >= i + 2, next = mk === i + 1, deep = s.best >= C.MARK_DEPTH[i]; return `<li class="${has ? 'has' : ''}"><div><h3>Mark ${i ? 'III' : 'II'}</h3><p>${T(q.marks[i])} ${T('All stats +10%.')}</p></div>${has ? `<b class="max">${T('Done')}</b>` : !deep ? `<b class="max">${T('Reach {0} m', C.MARK_DEPTH[i])}</b>` : next && s.ship === q.id ? this.btn('mark', q.id, C.MARK_COST[i]) : `<b class="max">${short(C.MARK_COST[i])} ${coin}</b>`}</li>`; };
+    return `${fleet}<div class="berth"><h3>${T(q.name)} <small>${T(q.role)}</small></h3><p><b>${T(q.skill)}.</b> ${T(q.does)}${q.id === 'goldfin' ? '' : ' ' + T('Recharges in {0} seconds.', dec((q.id === 'narwhal' && m >= 3 ? 8 : q.cd) * (1 - mod(s, 'clock') / 100), 0))}</p><p>${T(q.weak)}</p>
+      ${!mk ? `<button class="big" data-a="get" data-v="${q.id}">${q.cost ? `${T('Bring it in')} ${short(q.cost)} ${coin}` : T('Welcome aboard')}</button>` : s.ship === q.id ? '' : `<button class="alt sail" data-a="use" data-v="${q.id}">${T('Sail this ship')}</button>`}
+      <dl class="stats">${st.map(([n, v]) => `<div><dt>${n}</dt><dd class="${v < 100 ? 'lo' : ''}"><i style="width:${Math.min(100, v / 1.8)}%"></i></dd><b>${v}%</b></div>`).join('')}</dl></div><ul class="rows">${mark(0)}${mark(1)}</ul>`;
+  }
+  private vLab() {
+    const s = this.g.s, n = slotsOf(s), nx = C.SLOT_AT.find(g => !met(s, g)), val = (m: C.Mod, r: number) => T(m.desc, m.v[r].toLocaleString(loc()));
+    const row = (m: C.Mod) => {
+      const r = s.mods[m.id] ?? 0, on = s.on.includes(m.id), open = met(s, m.need), c = this.g.modCost(m);
+      if (!open) return `<li class="lock"><img class="ic" src="${I.modIcon(m, false)}" alt=""><div><h3>${T(m.name)}</h3><p>${val(m, 0)}</p>${this.goalBar(m.need)}</div></li>`;
+      return `<li class="${on ? 'has' : ''}"><img class="ic" src="${I.modIcon(m, true)}" alt=""><div><h3>${T(m.name)}</h3><p>${val(m, Math.max(0, r - 1))}${r && r < 3 ? ` <small>${T('Next: {0}', m.v[r].toLocaleString(loc()))}</small>` : ''}</p><div class="pips" aria-label="${T('Level {0} of 3', r)}">${[0, 1, 2].map(i => `<i class="${i < r ? 'on' : ''}"></i>`).join('')}</div></div><div class="acts">${r ? `<button class="alt" data-a="fit" data-v="${m.id}" aria-pressed="${on}">${on ? T('Fitted') : T('Fit')}</button>` : ''}${r < 3 ? this.btn('mod', m.id, c) : `<b class="max">${T('Max')}</b>`}</div></li>`;
+    };
+    return `<div class="slots"><p><b>${T('Slots {0}/{1}', s.on.length, n)}</b> ${nx ? T('Next slot: {0}.', this.goalText(nx)) : T('All slots open.')}</p><div>${Array.from({ length: 5 }, (_, i) => `<span class="${i < n ? '' : 'shut'}">${s.on[i] ? `<img src="${I.modIcon(C.modOf(s.on[i]), true)}" alt="${T(C.modOf(s.on[i]).name)}">` : ''}</span>`).join('')}</div></div><ul class="rows">${[...C.MODS].sort((a, b) => +met(s, b.need) - +met(s, a.need) || goalNow(s, b.need) / b.need.n * +!met(s, b.need) - goalNow(s, a.need) / a.need.n * +!met(s, a.need)).map(row).join('')}</ul>`;
+  }
+  private skillTip() { const s = this.g.s, n = T(C.shipOf(s.ship).skill); this.tip('sk-' + s.ship, this.pc ? T('Press Space or click your ship to use {0}.', n) : T('Tap your ship to use {0}.', n)); }
   private vGad() { return '<ul class="rows">' + C.GADGETS.map(d => { const n = this.g.s.gad[d.key]; return `<li><img class="ic" src="${I.gadIcon(d.key)}" alt=""><div><h3>${T(d.name)} <small>${n}/${C.GAD_MAX}</small></h3><p>${T(d.desc)}</p></div>${n >= C.GAD_MAX ? `<b class="max">${T('Full')}</b>` : this.btn('gad', d.key, this.g.gadCost(d))}</li>`; }).join('') + '</ul>'; }
   private vMus() {
     const s = this.g.s;
@@ -118,14 +142,26 @@ export class UI {
     const f = (t: number) => {
       if ($('dock').hidden) return; this.raf = requestAnimationFrame(f); if (cv.hidden || t - t0 < 30) return; t0 = t;
       const w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d); if (!w) return; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      if (this.tab === 'ship') return this.berth(cv.getContext('2d')!, w, h, t / 1000);
       const c = cv.getContext('2d')!, s = this.g.s, b = Math.min(4, Math.floor(s.best / C.M / C.ZONE)), T = t / 1000, u = Math.round(h * .5); c.setTransform(1, 0, 0, 1, 0, 0);
       c.fillStyle = C.BIOMES[b].back; c.fillRect(0, 0, w, h);
       const lr = (.9 + s.lv.lamp * .3) * u, cx = w * .42, cy = h * .5, gl = c.createRadialGradient(cx + u * .5, cy, 0, cx + u * .5, cy, lr * 1.6); gl.addColorStop(0, 'rgba(255,248,200,.5)'); gl.addColorStop(1, 'rgba(255,248,200,0)'); c.fillStyle = gl; c.fillRect(0, 0, w, h);
       const bx = Math.round(cx + u * .62); for (let y = -1; y < 3; y++) for (let x = 0; x * u + bx < w; x++) { if (y === 0 && x < 0) continue; const nm = 2; c.drawImage(previewTile(u, b, (x + y + 8) % 4 === 0 ? nm : 1, (x * 2 + y + 9) % 3, x === 0 ? 8 : 0), bx + x * u, Math.round(cy - u * .5 + y * u)); }
       for (let i = 0; i < 6; i++) { const q = (T * .5 + i / 6) % 1; c.strokeStyle = `rgba(230,255,255,${.7 * (1 - q)})`; c.lineWidth = d; c.beginPath(); c.arc(cx - u * .9 - q * u * 1.6, cy + Math.sin(i * 9) * u * .2 - q * u * .4, u * (.03 + (i % 3) * .025), 0, 7); c.stroke(); }
-      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); sub(c, s.lv, T, 1, false, .4 + Math.sin(T * .9) * .3); c.restore();
+      c.save(); c.translate(cx, cy + Math.sin(T * 2.4) * u * .03); c.scale(u * 1.35, u * 1.35); sub(c, s.lv, T, 1, false, .4 + Math.sin(T * .9) * .3, 0, s.ship, this.g.markNow); c.restore();
       c.strokeStyle = ['#ffb36b', '#ffe08a', '#c2e6ff', '#d5ffff', '#ff9cf3', '#d6ff9a'][s.lv.drill]; c.lineWidth = u * .035; c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < 5 + s.lv.drill * 3; i++) { const a = Math.PI + (Math.random() - .5) * 2.4, r = u * (.1 + Math.random() * .4), x = bx, y = cy; c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.lineTo(x + Math.cos(a) * r * 1.4, y + Math.sin(a) * r * 1.4); } c.stroke();
     }; this.raf = requestAnimationFrame(f);
+  }
+  /** Panggung Hangar: kapal berputar pelan; yang masih misteri hanya tersingkap sepotong oleh sorot senter. */
+  private mask = document.createElement('canvas');
+  private berth(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
+    const s = this.g.s, q = C.shipOf(this.pick), known = !!s.ships[q.id] || met(s, q.need), cx = w / 2, cy = h * .53, z = h * .74, yaw = t * .7, look = known ? s.lv : { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 };
+    const paint = (x: CanvasRenderingContext2D) => { x.save(); x.translate(cx, cy + Math.sin(t * 1.8) * h * .02); x.scale(z, z); sub(x, look, t, 0, false, yaw, 0, q.id, Math.max(1, s.ships[q.id]), q.id === 'lantern' ? .3 : 0); x.restore(); };
+    c.setTransform(1, 0, 0, 1, 0, 0); const g = c.createRadialGradient(cx, cy, 0, cx, cy, w * .6); g.addColorStop(0, known ? '#2a9fae' : '#0c3947'); g.addColorStop(1, known ? '#0d5666' : '#041a22'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(0,20,30,.3)'; c.beginPath(); c.ellipse(cx, h * .94, z * .5, h * .05, 0, 0, 7); c.fill(); if (known) return paint(c);
+    const m = this.mask; if (m.width !== w || m.height !== h) { m.width = w; m.height = h; } const x = m.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); paint(x); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#020f14'; x.fillRect(0, 0, w, h); c.drawImage(m, 0, 0);
+    const lx = cx + Math.sin(t * .8) * z * .62, ly = cy + Math.sin(t * 1.27) * h * .2, R = h * .25, b = c.createRadialGradient(lx, ly, 0, lx, ly, R * 1.25); b.addColorStop(0, 'rgba(255,244,190,.42)'); b.addColorStop(.75, 'rgba(255,244,190,.2)'); b.addColorStop(1, 'rgba(255,244,190,0)'); c.fillStyle = b; c.fillRect(0, 0, w, h);
+    c.save(); c.beginPath(); c.arc(lx, ly, R, 0, 7); c.clip(); paint(c); c.restore();
   }
   station(b: number, r: Receipt, first: boolean) {
     this.open('station'); $('s-t').textContent = first ? T('Station online!') : T('Depth station');
@@ -136,7 +172,7 @@ export class UI {
   win() { this.open('win'); $('w-b').innerHTML = `<img src="${I.heartIcon()}" alt=""><h2>${T('Heart of the Abyss')}</h2><p>${T('{0} meters down, you found what everyone was looking for. The dock pays well for the story, and a fiercer sea is now open under Routes.', C.ZONE * C.ZONES * C.M)}</p>`; }
 
   private keysHtml() {
-    const k: [string, string][] = [[T('Click'), T('Go there, or attack a creature')], ['WASD', T('Steer (arrow keys work too)')], ['1–5', T('Use a gadget')], ['H', T('Return to ship')], ['Enter', T('Press the yellow button')], ['Esc', T('Pause')], ['M', T('Mute')], ['F', T('Full screen')]];
+    const k: [string, string][] = [[T('Click'), T('Go there, or attack a creature')], ['WASD', T('Steer (arrow keys work too)')], ['1–5', T('Use a gadget')], ['Space', T('Use your ship skill')], ['H', T('Return to ship')], ['Enter', T('Press the yellow button')], ['Esc', T('Pause')], ['M', T('Mute')], ['F', T('Full screen')]];
     return `<dl class="keys">${k.map(([a, b]) => `<div><dt><kbd>${a}</kbd></dt><dd>${b}</dd></div>`).join('')}</dl>`;
   }
   private setHtml() {
@@ -163,17 +199,23 @@ export class UI {
 
   private back: 'title' | 'dock' | 'play' = 'play';
   act(a: string, v = '', el?: HTMLElement) {
-    const g = this.g, s = g.s; this.snd.unlock(); if (!['up', 'gad'].includes(a)) this.snd.click();
+    const g = this.g, s = g.s; this.snd.unlock(); if (!['up', 'gad', 'get', 'use', 'mark', 'mod'].includes(a)) this.snd.click();
     if (a !== 'sea' && a !== 'wipe') this.confirm = '';
     switch (a) {
       case 'play': if (g.p.cy === 0) g.dock(); else { this.open(''); g.mode = 'play'; if (!s.dives) { s.dives = 1; } this.tip('move', this.pc ? T('Click a spot to go there, or steer with WASD or the arrow keys.') : { stick: T('Drag anywhere to move.'), dpad: T('Use the arrows below to move.'), tap: T('Tap any spot and the sub drives there. Tap a creature to attack it.') }[s.set.mode]); this.tip('dig', T('Push your drill into a block to dig.')); this.tip('home', T('Return to the ship to sell treasure and refill oxygen.')); } break;
-      case 'tab': this.tab = v as Tab; this.drawDock(); $('d-body').scrollTop = 0; break;
+      case 'tab': this.tab = v as Tab; if (v === 'ship') this.pick = s.ship; this.drawDock(); $('d-body').scrollTop = 0; break;
       case 'up': if (g.buy(v as C.UpKey)) { this.snd.upgrade(); g.vibe([20, 30, 40]); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); this.save(); } else this.poor(el); break;
       case 'gad': if (g.buyGad(v as C.GadKey)) { this.snd.coin(); const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; this.save(); } else this.poor(el); break;
+      case 'pick': this.pick = v as C.ShipId; this.redraw(); break;
+      case 'get': if (g.getShip(v as C.ShipId)) { this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.toast(T('{0} joins your fleet!', T(C.shipOf(v as C.ShipId).name)), 'good'); this.save(); } else this.poor(el); break;
+      case 'use': if (g.setShip(v as C.ShipId)) { this.snd.upgrade(); this.redraw(true); this.save(); } break;
+      case 'mark': if (g.markUp()) { this.snd.relic(); g.vibe([40, 40, 120]); this.redraw(true); this.save(); } else this.poor(el); break;
+      case 'mod': if (g.buyMod(v as C.ModId)) { this.snd.upgrade(); g.vibe([20, 30, 40]); this.redraw(); this.save(); } else this.poor(el); break;
+      case 'fit': if (g.toggleMod(v as C.ModId)) { this.redraw(); this.save(); } else { this.snd.deny(); this.toast(T('All slots are taken. Remove a module first.'), 'warn'); } break;
       case 'claim': { const n = g.claim(+v); if (n) { this.snd.chest(); this.toast(T('Job reward: +{0} coins', fmt(n)), 'good'); this.drawDock(); this.save(); } break; }
       case 'rest': g.rest(v === 'night'); this.drawDock(); this.save(); if (v === 'night') this.snd.night(); else this.snd.chest(); break;
-      case 'dive': this.open(''); g.leave(); break;
-      case 'go': this.open(''); g.travel(+v); this.banner(+v); break;
+      case 'dive': this.open(''); g.leave(); this.skillTip(); break;
+      case 'go': this.open(''); g.travel(+v); this.banner(+v); this.skillTip(); break;
       case 'sea': if (this.confirm === 'sea') { this.confirm = ''; g.newSea(s.won); this.receipt = null; g.dock(); this.save(); this.toast(T('New waters stretch out below you.'), 'good'); } else { this.confirm = 'sea'; this.drawDock(); } break;
       case 'stay': this.open(''); g.mode = 'play'; this.save(); break;
       case 'surface': { const fee = 40 * Math.round((g.p.cy - C.OFF) / C.ZONE); this.open(''); s.money = Math.max(0, s.money - fee); g.dock(); break; }
@@ -190,6 +232,8 @@ export class UI {
       case 'wipe': if (this.confirm === 'wipe') { const n = fresh(); n.set = { ...s.set }; this.restart(n); } else { this.confirm = 'wipe'; if (el) el.textContent = T('Sure? Everything will be lost. Tap again'); } break;
     }
   }
+  /** Menggambar ulang dermaga tanpa menggeser posisi gulir. */
+  private redraw(pop = false) { const y = $('d-body').scrollTop; this.drawDock(); $('d-body').scrollTop = y; if (pop) { const c = $('d-pre'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); } }
   private restart(n: ReturnType<typeof fresh>) { this.last = {}; this.g.boot(n); this.g.mode = 'title'; this.applySet(); this.save(); this.title(); }
   private poor(el?: HTMLElement) { this.snd.deny(); this.toast(T('Not enough coins.'), 'warn'); if (el) { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); } }
 }

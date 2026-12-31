@@ -154,3 +154,50 @@ export const CREATURES: CreatureDef[] = [
 /** Pemburu besar, muncul sekali tiap malam. */
 export const BOSS: CreatureDef = { key: 'maw', name: 'Nightmaw', hp: 4.2, dmg: 22, spd: 2.1, beh: 'worm', zones: [], coin: 170, night: true };
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // atas, kanan, bawah, kiri
+
+// ---------- Pencapaian yang membuka kapal dan modul ----------
+export type GoalKey = 'depth' | 'relic' | 'job' | 'boss' | 'alpha' | 'kill' | 'fever' | 'heart';
+export interface Goal { k: GoalKey; n: number }
+
+// ---------- Kapal ----------
+export type ShipId = 'goldfin' | 'narwhal' | 'hermit' | 'manta' | 'lantern' | 'octo';
+export interface Ship {
+  id: ShipId; name: string; role: string; col: string; tease: string; weak: string;
+  power: number; speed: number; hp: number; cap: number; o2: number; light: number; // pengali terhadap Goldfin
+  skill: string; does: string; cd: number; marks: [string, string]; need?: Goal; cost: number;
+}
+export const SHIPS: Ship[] = [
+  { id: 'goldfin', name: 'Goldfin', role: 'All-rounder', col: '#ffc933', tease: '', weak: 'No weakness, no speciality.', power: 1, speed: 1, hp: 1, cap: 1, o2: 1, light: 1, skill: 'Second Breath', does: 'Adds 15 seconds of oxygen at once. One use per dive.', cd: 1, marks: ['Second Breath works twice per dive.', 'Three uses per dive, and each repairs 30% hull.'], cost: 0 },
+  { id: 'narwhal', name: 'Narwhal', role: 'Breaker', col: '#58aee6', tease: 'Divers keep finding perfectly straight tunnels. Nobody dug them.', weak: 'Thin hull.', power: 1.2, speed: 1.1, hp: .75, cap: .9, o2: .9, light: 1, skill: 'Lance Dash', does: 'Shoots 6 blocks straight ahead, through rock and creatures.', cd: 12, marks: ['Dash reaches 9 blocks.', 'Dash reaches 12 blocks and recharges in 8 seconds.'], need: { k: 'depth', n: 80 }, cost: 4000 },
+  { id: 'hermit', name: 'Hermit', role: 'Hauler', col: '#e8694a', tease: 'That boulder by the reef has moved again. It has a window.', weak: 'The slowest ship.', power: .9, speed: .8, hp: 1.5, cap: 1.5, o2: 1, light: 1, skill: 'Shell Up', does: 'Nothing can hurt you for 4 seconds, not even falling rocks.', cd: 25, marks: ['The shell holds for 6 seconds.', 'The shell holds for 8 seconds and wounds anything that touches it.'], need: { k: 'job', n: 8 }, cost: 12000 },
+  { id: 'manta', name: 'Manta', role: 'Runner', col: '#6b62e0', tease: 'A wide shadow, then nothing. The sonar was too slow.', weak: 'Small cargo hold.', power: .9, speed: 1.3, hp: .85, cap: .7, o2: 1.1, light: 1, skill: 'Slipstream', does: 'Twice the speed for 5 seconds. Currents and creatures lose their grip on you.', cd: 18, marks: ['Slipstream lasts 7 seconds.', 'Slipstream lasts 9 seconds and uses no oxygen.'], need: { k: 'depth', n: 240 }, cost: 20000 },
+  { id: 'lantern', name: 'Lantern', role: 'Night explorer', col: '#8b3f86', tease: 'One light in the dark that the Nightmaw refuses to follow.', weak: 'Its lamp eats oxygen.', power: 1, speed: .95, hp: .9, cap: 1, o2: .85, light: 1.4, skill: 'Flare', does: 'Lights up the whole screen for 8 seconds, shows treasure and stuns creatures for 3.', cd: 30, marks: ['Creatures stay stunned for 5 seconds.', 'The flare also burns every creature it reaches.'], need: { k: 'boss', n: 3 }, cost: 0 },
+  { id: 'octo', name: 'Octo', role: 'Collector', col: '#ef5a86', tease: 'Museum guards report tiny suction marks on every display case.', weak: 'The weakest drill.', power: .8, speed: .95, hp: 1, cap: 1.2, o2: .95, light: 1, skill: 'Grab', does: 'Pulls all treasure within 4 blocks into your hold, even out of solid rock.', cd: 20, marks: ['Reaches 5 blocks.', 'Reaches 7 blocks and opens chests too.'], need: { k: 'relic', n: 8 }, cost: 0 },
+];
+export const shipOf = (id: ShipId) => SHIPS.find(s => s.id === id)!;
+export const MARK_COST = [15000, 90000], MARK_DEPTH = [200, 400]; // syarat Mark II dan III
+
+// ---------- Modul Lab ----------
+export type ModId = 'echo' | 'ram' | 'gill' | 'patch' | 'clock' | 'idol' | 'turbo' | 'eyes' | 'thermal' | 'hunter' | 'storm' | 'midas' | 'press' | 'abyss' | 'phoenix';
+export interface Mod { id: ModId; name: string; desc: string; v: [number, number, number]; col: string; need: Goal; cost: number }
+/** `desc` memakai {0} untuk nilai tingkat yang sedang ditampilkan. */
+export const MODS: Mod[] = [
+  { id: 'echo', name: 'Echo Drill', desc: 'Digging up treasure also frees {0} matching pieces touching it.', v: [2, 4, 7], col: '#ff8f70', need: { k: 'depth', n: 40 }, cost: 600 },
+  { id: 'ram', name: 'Ram Plating', desc: 'Your drill hurts creatures {0}% more.', v: [40, 80, 150], col: '#d9543c', need: { k: 'kill', n: 25 }, cost: 1000 },
+  { id: 'gill', name: 'Gill Filter', desc: 'Every treasure returns {0} seconds of oxygen.', v: [.5, 1, 1.5], col: '#17a3bd', need: { k: 'depth', n: 100 }, cost: 1200 },
+  { id: 'patch', name: 'Auto Patch', desc: 'After 5 safe seconds, repairs {0}% hull per second.', v: [1, 2, 4], col: '#17a57c', need: { k: 'depth', n: 160 }, cost: 2500 },
+  { id: 'clock', name: 'Quick Coil', desc: 'Ship skills recharge {0}% faster.', v: [15, 30, 45], col: '#f0862b', need: { k: 'fever', n: 10 }, cost: 3000 },
+  { id: 'idol', name: 'Lucky Idol', desc: '{0}% chance that treasure counts double.', v: [8, 16, 25], col: '#5fae3a', need: { k: 'relic', n: 5 }, cost: 4000 },
+  { id: 'turbo', name: 'Twin Turbo', desc: 'Swim {0}% faster.', v: [8, 16, 25], col: '#3d7fd9', need: { k: 'depth', n: 200 }, cost: 5000 },
+  { id: 'eyes', name: 'Night Eyes', desc: 'See {0}% farther and earn that much more from creatures at night.', v: [20, 40, 70], col: '#4a4f9c', need: { k: 'boss', n: 1 }, cost: 5000 },
+  { id: 'hunter', name: 'Trophy Rack', desc: 'Every defeated creature gives {0} seconds of oxygen.', v: [2, 4, 7], col: '#a5562e', need: { k: 'alpha', n: 5 }, cost: 8000 },
+  { id: 'thermal', name: 'Thermal Skin', desc: 'Magma and geysers do {0}% less damage.', v: [40, 70, 100], col: '#c93a24', need: { k: 'depth', n: 280 }, cost: 9000 },
+  { id: 'storm', name: 'Storm Coil', desc: 'Every 12 blocks, lightning strikes {0} nearby targets.', v: [1, 2, 4], col: '#7a52d6', need: { k: 'depth', n: 340 }, cost: 14000 },
+  { id: 'midas', name: 'Midas Cell', desc: 'All treasure sells for {0}% more.', v: [10, 20, 35], col: '#d99a13', need: { k: 'job', n: 20 }, cost: 20000 },
+  { id: 'press', name: 'Cargo Press', desc: 'Cargo hold is {0}% larger.', v: [20, 40, 60], col: '#8a6238', need: { k: 'depth', n: 440 }, cost: 26000 },
+  { id: 'abyss', name: 'Abyss Core', desc: 'Drill power +{0}%.', v: [20, 40, 70], col: '#0f7f8c', need: { k: 'depth', n: 540 }, cost: 40000 },
+  { id: 'phoenix', name: 'Phoenix Cell', desc: 'Once per dive, you come back from destruction with {0}% hull.', v: [30, 60, 100], col: '#e0457b', need: { k: 'heart', n: 1 }, cost: 60000 },
+];
+export const modOf = (id: ModId) => MODS.find(m => m.id === id)!;
+export const RANK_COST = [1, 3, 8];           // pengali biaya tingkat 1 sampai 3
+export const SLOT_AT: Goal[] = [{ k: 'depth', n: 240 }, { k: 'depth', n: 480 }, { k: 'heart', n: 1 }]; // slot ke-3, 4, 5

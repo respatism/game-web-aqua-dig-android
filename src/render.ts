@@ -37,7 +37,7 @@ export class Renderer {
     const y0 = Math.floor(-oy / ts), y1 = Math.ceil((vh - oy) / ts), x0 = Math.floor(-ox / ts), x1 = Math.ceil((vw - ox) / ts);
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = true;
 
-    this.backdrop(X, Y, y0, y1);
+    this.backdrop(X, Y, y0, y1); if (p.y < OFF + 4) this.shadow(X, Y);
     // Ubin
     const at = (x: number, y: number) => x < 0 || x >= W ? (y >= OFF - 1 ? C.BEDROCK : C.EMPTY) : y >= H ? C.BEDROCK : w.get(x, y);
     const op = (x: number, y: number) => !C.isSolid(at(x, y));
@@ -173,14 +173,28 @@ export class Renderer {
     const { c, ts, g } = this; c.strokeStyle = 'rgba(200,250,255,.5)'; c.lineWidth = ts * .045; c.lineCap = 'round'; c.beginPath();
     for (let y = Math.max(OFF, y0); y <= y1; y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) { const d = g.w.current(x, y); if (!d || g.w.solid(x, y)) continue; for (let i = 0; i < 2; i++) { const q = (g.t * 1.6 + hash(x, y, i)) % 1, px = X(x + (d > 0 ? q : 1 - q)), py = Y(y + .25 + i * .45 + hash(y, x, i) * .15); c.moveTo(px, py); c.lineTo(px - d * ts * .28 * Math.sin(q * Math.PI), py); } } c.stroke();
   }
+  /** Bayangan kapal yang belum dimiliki sesekali melintas di kejauhan. */
+  private ghosts = new Map<string, HTMLCanvasElement>();
+  private shadow(X: (n: number) => number, Y: (n: number) => number) {
+    const { c, ts, g } = this, left = C.SHIPS.filter(q => !g.s.ships[q.id]), n = Math.floor(g.t / 15), q = (g.t % 15) / 8; if (!left.length || q > 1) return;
+    const id = left[n % left.length].id; let k = this.ghosts.get(id);
+    if (!k) { k = document.createElement('canvas'); k.width = k.height = 300; const x = k.getContext('2d')!; x.translate(150, 150); x.scale(165, 165); S.sub(x, { drill: 0, oxy: 0, hull: 0, cargo: 0, engine: 0, lamp: 0 }, 1, 0, false, S.YAW, 0, id); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#0a4a5c'; x.fillRect(0, 0, 300, 300); this.ghosts.set(id, k); }
+    const f = n % 2 ? -1 : 1, x = W / 2 + f * (q - .5) * (W + 8), z = ts * 2.1; c.save(); c.globalAlpha = .5 * Math.min(1, Math.sin(q * Math.PI) * 3); c.translate(X(x), Y(3.7 + Math.sin(g.t * .9) * .15)); c.scale(f, 1); c.drawImage(k, -z / 2, -z / 2, z, z); c.restore();
+  }
   private player(X: (n: number) => number, Y: (n: number) => number, dt: number) {
     const { c, ts, g } = this, p = g.p, look = g.s.lv;
     // Belok 3D: hidung kapal berayun lewat depan layar saat berbalik kiri/kanan, menukik saat naik/turun
     const want = p.dir === 0 ? -Math.PI / 2 : p.dir === 2 ? Math.PI / 2 : 0, yw = p.flip > 0 ? S.YAW : Math.PI - S.YAW; this.ang += (want - this.ang) * (1 - Math.exp(-dt * 14)); this.yaw += (yw - this.yaw) * (1 - Math.exp(-dt * 10));
     const bob = p.push ? 0 : Math.sin(g.t * 2.6) * .035; c.save(); c.translate(X(p.x + .5), Y(p.y + .5 + bob)); c.scale(ts, ts);
     if (g.feverT > 0) { const a = g.t * 3; for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(255,225,90,.28)'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, .95 + .1 * Math.sin(g.t * 9 + i), a + i * TAU / 8, a + i * TAU / 8 + .32); c.fill(); } }
-    c.save(); if (!(p.inv > 0 && p.hp > 0 && Math.floor(g.t * 14) % 2)) { c.scale(.94, .94); S.sub(c, look, g.t, p.drilling, g.feverT > 0, this.yaw + (p.push ? 0 : Math.sin(g.t * 1.3) * .07), this.ang); } c.restore();
-    if (p.shield > 0) { c.globalAlpha = p.shield < 2 ? .5 + .5 * Math.sin(g.t * 14) : 1; S.bubble(c, .66); c.globalAlpha = 1; } c.restore();
+    const fast = p.dash > 0 ? 1 : p.slip > 0 ? .6 : 0; if (fast) { const dx = -C.DX[p.dir], dy = -C.DY[p.dir], L = p.dash > 0 ? 3.4 : 1.5, gr = c.createLinearGradient(0, 0, dx * L, dy * L); gr.addColorStop(0, `rgba(200,248,255,${.8 * fast})`); gr.addColorStop(1, 'rgba(200,248,255,0)'); c.fillStyle = gr; c.beginPath(); c.moveTo(dy * .42, dx * .42); c.lineTo(dx * L, dy * L); c.lineTo(-dy * .42, -dx * .42); c.fill(); }
+    c.save(); if (!(p.inv > 0 && p.hp > 0 && Math.floor(g.t * 14) % 2)) { c.scale(.94, .94); S.sub(c, look, g.t, p.drilling, g.feverT > 0, this.yaw + (p.push ? 0 : Math.sin(g.t * 1.3) * .07), this.ang, g.s.ship, g.markNow, g.s.ship === 'hermit' ? Math.min(1, p.shell * 4) : Math.min(1, p.flare)); } c.restore();
+    if (p.shield > 0) { c.globalAlpha = p.shield < 2 ? .5 + .5 * Math.sin(g.t * 14) : 1; S.bubble(c, .66); c.globalAlpha = 1; }
+    if (p.shell > 0) { c.globalAlpha = p.shell < 1.2 ? .5 + .5 * Math.sin(g.t * 16) : 1; c.fillStyle = 'rgba(255,217,166,.25)'; c.strokeStyle = '#fff0cf'; c.lineWidth = .05; c.beginPath(); for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + g.t * .7; c.lineTo(Math.cos(a) * .7, Math.sin(a) * .7); } c.closePath(); c.fill(); c.stroke(); c.globalAlpha = 1; }
+    if (p.cd > 0 && g.mode === 'play') { const k = 1 - p.cd / p.cdMax; c.lineCap = 'round'; for (const [lw, col, a, b] of [[.13, '#06222b', -.3, .3], [.07, '#ffe45c', -.3, -.3 + .6 * k]] as [number, string, number, number][]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(a, .66); c.lineTo(b, .66); c.stroke(); } } // isi ulang skill
+    c.restore();
+    for (const a of g.arms) { const k = a.t / .5, q = Math.sin(k * Math.PI * .5), ex = p.x + (a.x - p.x) * q, ey = p.y + (a.y - p.y) * q; for (const [lw, col] of [[.17, '#5a1230'], [.1, '#ef5a86']] as [number, string][]) { c.strokeStyle = col; c.lineWidth = ts * lw; c.lineCap = 'round'; c.beginPath(); c.moveTo(X(p.x + .5), Y(p.y + .5)); c.quadraticCurveTo(X((p.x + ex) / 2 + .5 + (ey - p.y) * .25), Y((p.y + ey) / 2 + .5 - (ex - p.x) * .25), X(ex + .5), Y(ey + .5)); c.stroke(); } }
+    for (const b of g.bolts) { c.globalAlpha = b.t / .28; for (const [lw, col] of [[.16, '#9d7bff'], [.06, '#fff']] as [number, string][]) { c.strokeStyle = col; c.lineWidth = ts * lw; c.lineJoin = 'round'; c.beginPath(); c.moveTo(X(b.x + .5), Y(b.y + .5)); for (let i = 1; i < 6; i++) { const k = i / 6; c.lineTo(X(b.x + (b.tx - b.x) * k + .5 + Math.sin(i * 47 + b.tx) * .2), Y(b.y + (b.ty - b.y) * k + .5 + Math.cos(i * 31 + b.ty) * .2)); } c.lineTo(X(b.tx + .5), Y(b.ty + .5)); c.stroke(); } c.globalAlpha = 1; }
     if (g.mode === 'play' && Math.random() < dt * (p.moving ? 9 : 2) && p.y > .5) g.part({ x: p.x - C.DX[p.dir] * .5, y: p.y - C.DY[p.dir] * .5, vy: -.6, kind: 'bub', s: .04 + Math.random() * .07, life: 1 });
   }
   private parts(X: (n: number) => number, Y: (n: number) => number) {
@@ -206,7 +220,7 @@ export class Renderer {
     const lit = (x: number, y: number, r: number, s: number) => { const px = X(x) * k, py = Y(y) * k, R = r * ts * k; if (px < -R || py < -R || px > w + R || py > h + R) return; const q = dc.createRadialGradient(px, py, 0, px, py, R); q.addColorStop(0, `rgba(0,0,0,${s})`); q.addColorStop(.55, `rgba(0,0,0,${s * .8})`); q.addColorStop(1, 'rgba(0,0,0,0)'); dc.fillStyle = q; dc.fillRect(px - R, py - R, R * 2, R * 2); };
     const fl = 1 + Math.sin(g.t * 11) * .012; lit(p.x + .5, p.y + .5, lamp * 1.25 * fl, 1); lit(p.x + .5 + C.DX[p.dir] * lamp * .8, p.y + .5 + C.DY[p.dir] * lamp * .8, lamp * fl, .9);
     for (let i = 0; i < lights.length; i += 4) lit(lights[i], lights[i + 1], lights[i + 2], lights[i + 3]);
-    c.drawImage(this.dark, 0, 0, vw, vh);
+    c.globalAlpha = 1 - .9 * Math.min(1, p.flare); c.drawImage(this.dark, 0, 0, vw, vh); c.globalAlpha = 1;
   }
   private overlay(X: (n: number) => number, Y: (n: number) => number, x0: number, x1: number, y0: number, y1: number, lamp: number) {
     const { c, ts, g, vw, vh } = this, p = g.p, w = g.w, lv = g.s.lv.lamp, sonar = p.sonar > 0;
@@ -217,6 +231,7 @@ export class Renderer {
       if (v >= C.ORE) c.drawImage(this.ores[v - C.ORE], X(x) + ts * .18, Y(y) + ts * .18, ts * .64, ts * .64); else { c.save(); c.translate(X(x) + ts * .15, Y(y) + ts * .15); c.scale(ts * .7, ts * .7); S.special(c, v, C.biomeAt(y), g.t, x, y); c.restore(); } c.globalAlpha = 1;
     }
     for (const q of g.texts) { c.globalAlpha = Math.min(1, q.t * 2); c.font = `${Math.round(ts * (q.big ? .42 : .3))}px "Lilita One", sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = ts * .09; c.strokeStyle = '#06222b'; c.fillStyle = q.col; const x = Math.max(ts, Math.min(vw - ts, X(q.x + .5))), y = Y(q.y + .5); c.strokeText(q.s, x, y); c.fillText(q.s, x, y); c.globalAlpha = 1; }
+    for (const q of g.creatures) if (q.stun > 0) for (let i = 0; i < 3; i++) { const a = g.t * 5 + i * TAU / 3; c.fillStyle = '#ffe45c'; c.beginPath(); c.arc(X(q.x + .5 + Math.cos(a) * .4), Y(q.y + .02 + Math.sin(a) * .12), ts * .07, 0, TAU); c.fill(); }
     if (g.mode === 'play' && g.goal) { // jalur titik-titik dan penanda tujuan mode tap
       const o = g.goal, col = o.c ? '#ff7d7d' : g.waiting ? '#ffb35c' : '#ffe45c', q = 1 + Math.sin(g.t * 6) * .08; c.fillStyle = col;
       for (let i = 0; i < g.path.length - 1; i++) { const k = g.path[i], f = (g.t * 3 - i * .5) % 1; c.globalAlpha = .45 + .4 * (f < 0 ? f + 1 : f); c.beginPath(); c.arc(X(k % W + .5), Y(((k / W) | 0) + .5), ts * .075, 0, TAU); c.fill(); } c.globalAlpha = 1;

@@ -137,8 +137,8 @@ export const YAW = .38; // sudut istirahat: sedikit serong supaya volume kapal s
  * Kapal selam 3D ringan: tiap bagian punya posisi (maju, bawah, samping), diputar lalu diproyeksikan dan diurutkan menurut kedalaman.
  * yaw 0 = kanan, PI/2 = menghadap layar, PI = kiri. pitch positif = menukik.
  */
-export function sub(c: Ctx, l: Look, t: number, drilling: number, fever: boolean, yaw = YAW, pitch = 0) {
-  const h = HULL[l.hull], D = shade(h, -.38), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ct = Math.cos(.2), st = Math.sin(.2);
+export function sub(c: Ctx, l: Look, t: number, drilling: number, fever: boolean, yaw = YAW, pitch = 0, ship: C.ShipId = 'goldfin', mark = 1, tuck = 0) {
+  const gold = ship === 'goldfin', h = gold ? HULL[l.hull] : C.shipOf(ship).col, D = shade(h, -.38), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cam = ship === 'manta' ? .62 : .2, ct = Math.cos(cam), st = Math.sin(cam); // sayap Manta dilihat lebih dari atas
   // Arah vektor -> ruang kamera (x kanan, y bawah, z ke pemain), kamera sedikit dari atas
   const dir = (f: number, d: number, s: number): V3 => { const x = f * cp - d * sp, y = f * sp + d * cp, X = x * cy - s * sy, Z = x * sy + s * cy; return [X, y * ct + Z * st, Z * ct - y * st]; };
   const pt = (f: number, d: number, s: number): V3 => { const v = dir(f, d, s), k = 1 + v[2] * .32; return [v[0] * k, v[1] * k, v[2]]; };
@@ -147,65 +147,127 @@ export function sub(c: Ctx, l: Look, t: number, drilling: number, fever: boolean
   const path = (p: V3[]) => { c.beginPath(); p.forEach((v, i) => i ? c.lineTo(v[0], v[1]) : c.moveTo(v[0], v[1])); };
   const face = (p: V3[], col: string) => { path(p); c.closePath(); c.fillStyle = c.strokeStyle = col; c.lineWidth = .008; c.fill(); c.stroke(); };
   const tube = (a: V3, b: V3, w: number, col: string) => { for (const [lw, k, o] of [[w + .035, shade(col, -.55), 0], [w, col, 0], [w * .3, shade(col, .55), -w * .2]] as [number, string, number][]) { c.strokeStyle = k; c.lineWidth = lw; c.beginPath(); c.moveTo(a[0] + o * .4, a[1] + o); c.lineTo(b[0] + o * .4, b[1] + o + .0001); c.stroke(); } };
-  const ring = (f: number, r: number, i: number, n: number, off = 0) => { const a = i / n * TAU + off; return pt(f, Math.cos(a) * r, Math.sin(a) * r); };
+  const ring = (f: number, r: number, i: number, n: number, off = 0, d0 = 0) => { const a = i / n * TAU + off; return pt(f, d0 + Math.cos(a) * r, Math.sin(a) * r); };
   const parts: [number, () => void][] = [], add = (z: number, fn: () => void) => parts.push([z, fn]);
   c.lineCap = c.lineJoin = 'round';
 
-  // Badan elipsoid dengan cahaya dari kiri atas
-  const A = .365, B = .25;
-  add(0, () => {
-    const p = Math.min(1, Math.hypot(F[0], F[1])), len = Math.sqrt(A * A * p * p + B * B * (1 - p * p)), ang = Math.atan2(F[1], F[0]);
-    c.fillStyle = shade(h, -.6); c.beginPath(); c.ellipse(0, 0, len + .02, B + .02, ang, 0, TAU); c.fill();
-    const g = c.createRadialGradient(-.09, -.13, .01, -.02, -.02, .4); g.addColorStop(0, shade(h, .6)); g.addColorStop(.25, shade(h, .12)); g.addColorStop(.6, h); g.addColorStop(1, shade(h, -.55));
+  c.save(); { const z = { goldfin: 1, narwhal: .9, hermit: .94, manta: .95, lantern: .95, octo: .88 }[ship]; c.scale(z, z); }
+  // ---------- Komponen bersama ----------
+  /** Badan elipsoid berpusat di (f0, d0) dengan cahaya dari kiri atas dan sabuk melingkar di sisi yang menghadap pemain. */
+  const body = (A: number, B: number, col: string, belts: number[], beltCol: string, f0 = 0, d0 = 0, belly = '', z = 0) => add(z || dir(f0, d0, 0)[2], () => {
+    const o = pt(f0, d0, 0), p = Math.min(1, Math.hypot(F[0], F[1])), len = Math.sqrt(A * A * p * p + B * B * (1 - p * p)), ang = Math.atan2(F[1], F[0]); c.save(); c.translate(o[0], o[1]);
+    c.fillStyle = shade(col, -.6); c.beginPath(); c.ellipse(0, 0, len + .02, B + .02, ang, 0, TAU); c.fill();
+    const k = B / .25, g = c.createRadialGradient(-.09 * k, -.13 * k, .01, -.02, -.02, .4 * Math.max(k, A / .365)); g.addColorStop(0, shade(col, .6)); g.addColorStop(.25, shade(col, .12)); g.addColorStop(.6, col); g.addColorStop(1, shade(col, -.55));
     c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, len, B, ang, 0, TAU); c.fill();
-    // Sabuk melingkar: hanya sisi yang menghadap pemain
-    for (const f of l.hull >= 3 ? [-.24, -.15, .22] : [-.2, .22]) {
-      const q = Math.sqrt(1 - (f / A) ** 2), n = 28; c.strokeStyle = l.hull === 5 ? '#ffd23f' : D; c.lineWidth = .028; c.beginPath(); let on = false;
+    if (belly) { const v = dir(0, 1, 0); c.save(); c.clip(); c.fillStyle = belly; c.beginPath(); c.ellipse(v[0] * B * .95, v[1] * B * .95 + .02, len * 1.05, B * .72, ang, 0, TAU); c.fill(); c.restore(); }
+    for (const f of belts) {
+      const q = Math.sqrt(1 - (f / A) ** 2), n = 28; c.strokeStyle = beltCol; c.lineWidth = .028; c.beginPath(); let on = false;
       for (let i = 0; i <= n; i++) { const a = i / n * TAU, m = dir(f / A / A, Math.cos(a) * q / B, Math.sin(a) * q / B); if (m[2] <= 0) { on = false; continue; } const v = dir(f, Math.cos(a) * B * q, Math.sin(a) * B * q); on ? c.lineTo(v[0], v[1]) : c.moveTo(v[0], v[1]); on = true; } c.stroke();
-    }
+    } c.restore();
   });
-  // Jendela di kedua sisi, penyelam ikut berputar bersama kapal
-  for (const s of [-1, 1]) {
+  /** Jendela di kedua sisi, penyelam ikut berputar bersama kapal. */
+  const windows = (f0: number, d0: number, s0: number, r = 1, z = 0) => { for (const s of [-1, 1]) {
     const n = dir(0, 0, s); if (n[2] < .06) continue;
-    add(.12 + n[2] * .1, () => {
-      const o = pt(.07, -.025, s * .225), dn = dir(0, 1, 0); c.save(); c.transform(F[0], F[1], dn[0], dn[1], o[0], o[1]);
+    add(.12 + n[2] * .1 + z, () => {
+      const o = pt(f0, d0, s * s0), dn = dir(0, 1, 0); c.save(); c.transform(F[0] * r, F[1] * r, dn[0] * r, dn[1] * r, o[0], o[1]);
       c.fillStyle = '#22363f'; dot(c, 0, 0, .165); c.fillStyle = shade(h, .45); dot(c, 0, 0, .148); c.fillStyle = '#22363f'; dot(c, 0, 0, .132); c.fillStyle = '#8fe6f5'; dot(c, 0, 0, .122);
       c.beginPath(); c.arc(0, 0, .122, 0, TAU); c.clip(); c.fillStyle = '#e4563f'; rr(c, -.1, .075, .2, .1, .05); c.fill(); c.fillStyle = '#ffd9b3'; dot(c, .01, .02, .078); c.fillStyle = '#6a3a20'; c.beginPath(); c.arc(0, .002, .083, Math.PI, 0); c.fill();
       c.fillStyle = '#20323a'; if (t % 3.4 > .12) { dot(c, .022, .032, .014); dot(c, .064, .032, .014); } else { c.fillRect(.01, .03, .028, .01); c.fillRect(.05, .03, .028, .01); }
       c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(-.045, -.062, .042, .02, -.6, 0, TAU); c.fill(); c.restore();
     });
-  }
-  // Sirip ekor di empat sisi
-  for (const [d, s] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(dir(-.3, d * .22, s * .22)[2], () => { const n = dir(0, s, d), k = n[2] < 0 ? [-n[0], -n[1], -n[2]] as V3 : n, p = [pt(-.17, d * .19, s * .19), pt(-.42, d * .3, s * .3), pt(-.36, d * .05, s * .05)]; c.strokeStyle = shade(h, -.6); c.lineWidth = .045; path(p); c.closePath(); c.stroke(); face(p, tone(h, k, -.22)); });
-  // Baling-baling
-  add(dir(-.46, 0, 0)[2], () => {
-    tube(pt(-.33, 0, 0), pt(-.45, 0, 0), .06, '#5b7380'); const col = l.engine >= 4 ? '#ff7a3d' : l.engine >= 2 ? '#cfe3ea' : '#e9b04a', r = .17 + l.engine * .013, n = l.engine >= 3 ? 4 : 3;
-    for (let i = 0; i < n; i++) { const a = t * 16 + i / n * TAU, w = .3; face([pt(-.46, 0, 0), pt(-.445, Math.cos(a - w) * r, Math.sin(a - w) * r), pt(-.475, Math.cos(a + w) * r, Math.sin(a + w) * r)], shade(col, i % 2 ? -.18 : .1)); }
-    if (l.engine >= 3) { path(Array.from({ length: 21 }, (_, i) => ring(-.46, r + .025, i, 20))); c.strokeStyle = '#334a55'; c.lineWidth = .035; c.stroke(); }
+  } };
+  /** Lembaran tipis (sirip, sayap, capit): bergaris luar dan diterangi dari dua sisi. */
+  const fin = (p: [number, number, number][], n0: V3, col: string, z = 0) => { const m = p.reduce((a, v) => a + dir(...v)[2], 0) / p.length; add(m + z, () => { const n = dir(...n0), k = n[2] < 0 ? [-n[0], -n[1], -n[2]] as V3 : n, q = p.map(v => pt(...v)); c.strokeStyle = shade(col, -.6); c.lineWidth = .045; path(q); c.closePath(); c.stroke(); face(q, tone(col, k, -.12)); }); };
+  /** Selang lentur (tentakel, ekor, kaki) yang menipis ke ujung. */
+  const pipe = (p: [number, number, number][], w: number, col: string, z = 0) => add(p.reduce((a, v) => a + dir(...v)[2], 0) / p.length + z, () => {
+    const q = p.map(v => pt(...v)), n = q.length, pts: V3[] = [];
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < 5; j++) { const u = j / 5, A = q[Math.max(0, i - 1)], B = q[i], D2 = q[i + 1], E = q[Math.min(n - 1, i + 2)], h2 = (k: number) => .5 * (2 * B[k] + (D2[k] - A[k]) * u + (2 * A[k] - 5 * B[k] + 4 * D2[k] - E[k]) * u * u + (3 * B[k] - A[k] - 3 * D2[k] + E[k]) * u * u * u); pts.push([h2(0), h2(1), 0]); } pts.push(q[n - 1]);
+    const draw = (k: number, pad: number, o: number, cl: string) => { c.strokeStyle = cl; for (let i = 1; i < pts.length; i++) { c.lineWidth = w * k * (1 - i / pts.length * .45) + pad; c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1] + o); c.lineTo(pts[i][0], pts[i][1] + o); c.stroke(); } };
+    draw(1, .036, 0, shade(col, -.58)); draw(1, 0, 0, col); draw(.3, 0, -w * .2, shade(col, .5));
   });
-  // Tangki O2 di punggung
-  const nt = 1 + Math.min(2, Math.ceil(l.oxy / 2));
-  for (let i = 0; i < nt; i++) { const s = (i - (nt - 1) / 2) * .115; add(dir(-.1, -.27, s)[2] + .02, () => tube(pt(-.21, -.275 + Math.abs(s) * .25, s), pt(.02, -.275 + Math.abs(s) * .25, s), .085, l.oxy >= 4 ? '#6ff0bd' : '#5cc9e0')); }
-  // Kargo di perut
-  add(dir(-.06, .27, 0)[2] - .02, () => {
-    const L = .15 + l.cargo * .016, y0 = .17, y1 = .27 + l.cargo * .013, W2 = .1 + l.cargo * .008, m = -.06, col = l.cargo >= 5 ? '#ffd23f' : l.cargo >= 2 ? '#d1495b' : '#b5763c';
-    const P = (f: number, d: number, s: number) => pt(m + f * L, d ? y1 : y0, s * W2), box: [V3, V3[]][] = [[[1, 0, 0], [P(1, 0, -1), P(1, 0, 1), P(1, 1, 1), P(1, 1, -1)]], [[-1, 0, 0], [P(-1, 0, -1), P(-1, 0, 1), P(-1, 1, 1), P(-1, 1, -1)]], [[0, 0, 1], [P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)]], [[0, 0, -1], [P(-1, 0, -1), P(1, 0, -1), P(1, 1, -1), P(-1, 1, -1)]], [[0, 1, 0], [P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1)]], [[0, -1, 0], [P(-1, 0, -1), P(1, 0, -1), P(1, 0, 1), P(-1, 0, 1)]]];
-    const vis = box.map(([n, p]) => [dir(...n), p] as [V3, V3[]]).filter(([n]) => n[2] > 0); for (const [, p] of vis) { path(p); c.closePath(); c.strokeStyle = '#3f2412'; c.lineWidth = .04; c.stroke(); } for (const [n, p] of vis) face(p, tone(col, n));
+  const propeller = (f0: number, r0: number) => add(dir(f0, 0, 0)[2], () => {
+    tube(pt(f0 + .13, 0, 0), pt(f0 + .01, 0, 0), .06, '#5b7380'); const col = l.engine >= 4 ? '#ff7a3d' : l.engine >= 2 ? '#cfe3ea' : '#e9b04a', r = r0 + l.engine * .013, n = l.engine >= 3 ? 4 : 3;
+    for (let i = 0; i < n; i++) { const a = t * 16 + i / n * TAU, w = .3; face([pt(f0, 0, 0), pt(f0 + .015, Math.cos(a - w) * r, Math.sin(a - w) * r), pt(f0 - .015, Math.cos(a + w) * r, Math.sin(a + w) * r)], shade(col, i % 2 ? -.18 : .1)); }
+    if (l.engine >= 3) { path(Array.from({ length: 21 }, (_, i) => ring(f0, r + .025, i, 20))); c.strokeStyle = '#334a55'; c.lineWidth = .035; c.stroke(); }
   });
-  // Duri lambung
-  if (l.hull >= 2) for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const f = -.16 + i * .15; add(dir(f, -.2, s * .2)[2], () => face([pt(f - .035, -.15, s * .17), pt(f, -.225, s * .245), pt(f + .035, -.15, s * .17)], l.hull === 5 ? '#ffd23f' : D)); }
-  // Dua lampu depan
-  for (const s of [-1, 1]) add(dir(.24, -.17, s * .1)[2] + .01, () => { const p = pt(.24, -.18, s * .1); tube(pt(.15, -.17, s * .1), p, .06, '#4b626e'); c.fillStyle = l.lamp >= 5 ? '#fff' : '#fff2a8'; if (F[2] > -.3) dot(c, p[0], p[1], .036 + l.lamp * .005); });
-  // Mata bor: kerucut bersegi dengan ulir berputar
-  add(dir(.42, 0, 0)[2], () => {
-    const [a, b] = fever ? ['#ffb52e', '#fffbd0'] : DRILL[l.drill], bl = .23 + l.drill * .016, bh = .145 + l.drill * .012 + (l.drill === 5 ? .04 : 0), f0 = .3 + (drilling > 0 ? Math.sin(t * 70) * .012 : 0), n = 16, spin = t * (drilling > 0 ? 26 : 5), rows = 5;
+  const lampAt = (a: [number, number, number], b: [number, number, number], col = '#4b626e') => add(dir(...b)[2] + .01, () => { const p = pt(...b); tube(pt(...a), p, .06, col); c.fillStyle = l.lamp >= 5 ? '#fff' : '#fff2a8'; if (F[2] > -.3) dot(c, p[0], p[1], .036 + l.lamp * .005); });
+  /** Mata bor: kerucut bersegi dengan ulir berputar. Warna mengikuti tingkat bor. */
+  const bit = (f1: number, kl = 1, kh = 1, d0 = 0) => add(dir(f1 + .12, d0, 0)[2], () => {
+    const [a, b] = fever ? ['#ffb52e', '#fffbd0'] : DRILL[l.drill], bl = (.23 + l.drill * .016) * kl, bh = (.145 + l.drill * .012 + (l.drill === 5 ? .04 : 0)) * kh, f0 = f1 + (drilling > 0 ? Math.sin(t * 70) * .012 : 0), n = 16, spin = t * (drilling > 0 ? 26 : 5), rows = kl > 1.5 ? 8 : 5;
     const col = (i: number, j: number) => { const an = (i + .5) / n * TAU, m = dir(bh / bl * .8, Math.cos(an), Math.sin(an)), u = ((an * 2 + spin + j * 1.6) % TAU + TAU) % TAU; return [m, tone(u < TAU * .42 ? b : a, m)] as [V3, string]; };
-    const hull = [...Array.from({ length: n }, (_, i) => ring(f0, bh, i, n)), pt(f0 + bl, 0, 0)]; c.strokeStyle = '#22363f'; c.lineWidth = .045; path(hull.slice(0, n)); c.closePath(); c.stroke(); for (let i = 0; i < n; i += 2) { path([hull[i], hull[n]]); c.stroke(); }
+    const hull = [...Array.from({ length: n }, (_, i) => ring(f0, bh, i, n, 0, d0)), pt(f0 + bl, d0, 0)]; c.strokeStyle = '#22363f'; c.lineWidth = .045; path(hull.slice(0, n)); c.closePath(); c.stroke(); for (let i = 0; i < n; i += 2) { path([hull[i], hull[n]]); c.stroke(); }
     if (F[2] < 0) { path(hull.slice(0, n)); c.closePath(); c.fillStyle = '#22363f'; c.fill(); }
-    for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const [m, k] = col(i, j); if (m[2] <= 0) continue; const r0 = bh * (1 - j / rows), r1 = bh * (1 - (j + 1) / rows); face([ring(f0 + bl * j / rows, r0, i, n), ring(f0 + bl * j / rows, r0, i + 1, n), ring(f0 + bl * (j + 1) / rows, r1, i + 1, n), ring(f0 + bl * (j + 1) / rows, r1, i, n)], k); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const [m, k] = col(i, j); if (m[2] <= 0) continue; const r0 = bh * (1 - j / rows), r1 = bh * (1 - (j + 1) / rows); face([ring(f0 + bl * j / rows, r0, i, n, 0, d0), ring(f0 + bl * j / rows, r0, i + 1, n, 0, d0), ring(f0 + bl * (j + 1) / rows, r1, i + 1, n, 0, d0), ring(f0 + bl * (j + 1) / rows, r1, i, n, 0, d0)], k); }
   });
-  parts.sort((a, b) => a[0] - b[0]); for (const p of parts) p[1]();
+  const tanks = (f0: number, d0: number, len: number, w = .085) => { const nt = 1 + Math.min(2, Math.ceil(l.oxy / 2)); for (let i = 0; i < nt; i++) { const s = (i - (nt - 1) / 2) * w * 1.35, d = d0 + Math.abs(s) * .25; add(dir(f0 + len / 2, d0, s)[2] + .02, () => tube(pt(f0, d, s), pt(f0 + len, d, s), w, l.oxy >= 4 ? '#6ff0bd' : '#5cc9e0')); } };
+  const wave = (sp0: number, o = 0) => Math.sin(t * sp0 + o);
+  const trim = l.hull >= 5 ? '#ffd23f' : D;
+  if (mark >= 3) { const g = c.createRadialGradient(0, 0, .2, 0, 0, .72 + wave(3) * .03); g.addColorStop(0, rgba(shade2(h, .4), .55)); g.addColorStop(1, rgba(h, 0)); c.fillStyle = g; dot(c, 0, 0, .78); }
+
+  if (gold) {
+    body(.365, .25, h, l.hull >= 3 ? [-.24, -.15, .22] : [-.2, .22], trim); windows(.07, -.025, .225);
+    // Sirip ekor di empat sisi
+    for (const [d, s] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(dir(-.3, d * .22, s * .22)[2], () => { const n = dir(0, s, d), k = n[2] < 0 ? [-n[0], -n[1], -n[2]] as V3 : n, p = [pt(-.17, d * .19, s * .19), pt(-.42, d * .3, s * .3), pt(-.36, d * .05, s * .05)]; c.strokeStyle = shade(h, -.6); c.lineWidth = .045; path(p); c.closePath(); c.stroke(); face(p, tone(h, k, -.22)); });
+    propeller(-.46, .17); tanks(-.21, -.275, .23);
+    // Kargo di perut
+    add(dir(-.06, .27, 0)[2] - .02, () => {
+      const L = .15 + l.cargo * .016, y0 = .17, y1 = .27 + l.cargo * .013, W2 = .1 + l.cargo * .008, m = -.06, col = l.cargo >= 5 ? '#ffd23f' : l.cargo >= 2 ? '#d1495b' : '#b5763c';
+      const P = (f: number, d: number, s: number) => pt(m + f * L, d ? y1 : y0, s * W2), box: [V3, V3[]][] = [[[1, 0, 0], [P(1, 0, -1), P(1, 0, 1), P(1, 1, 1), P(1, 1, -1)]], [[-1, 0, 0], [P(-1, 0, -1), P(-1, 0, 1), P(-1, 1, 1), P(-1, 1, -1)]], [[0, 0, 1], [P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)]], [[0, 0, -1], [P(-1, 0, -1), P(1, 0, -1), P(1, 1, -1), P(-1, 1, -1)]], [[0, 1, 0], [P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1)]], [[0, -1, 0], [P(-1, 0, -1), P(1, 0, -1), P(1, 0, 1), P(-1, 0, 1)]]];
+      const vis = box.map(([n, p]) => [dir(...n), p] as [V3, V3[]]).filter(([n]) => n[2] > 0); for (const [, p] of vis) { path(p); c.closePath(); c.strokeStyle = '#3f2412'; c.lineWidth = .04; c.stroke(); } for (const [n, p] of vis) face(p, tone(col, n));
+    });
+    // Duri lambung
+    if (l.hull >= 2) for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const f = -.16 + i * .15; add(dir(f, -.2, s * .2)[2], () => face([pt(f - .035, -.15, s * .17), pt(f, -.225, s * .245), pt(f + .035, -.15, s * .17)], trim)); }
+    for (const s of [-1, 1]) lampAt([.15, -.17, s * .1], [.24, -.18, s * .1]);
+    bit(.3);
+  }
+  if (ship === 'narwhal') {
+    const w = wave(5) * .07;
+    body(.4, .195, h, l.hull >= 3 ? [-.27, -.2, .26] : [-.24, .26], trim, 0, 0, '#e6f5ff'); windows(.1, -.025, .175, .82);
+    fin([[-.33, -.03, 0], [-.6, -.25, w], [-.52, 0, w * .8], [-.61, .23, w], [-.33, .04, 0]], [0, 0, 1], shade2(h, -.2)); // ekor
+    fin([[.0, -.17, 0], [-.26, -.36, 0], [-.21, -.13, 0]], [0, 0, 1], shade2(h, -.15));
+    for (const s of [-1, 1]) fin([[.08, .1, s * .15], [-.17, .22 + w * .5, s * .38], [-.1, .1, s * .15]], [0, 1, 0], shade2(h, -.15));
+    tanks(-.2, -.2, .2, .065); for (const s of [-1, 1]) lampAt([.16, -.13, s * .08], [.27, -.14, s * .1]); bit(.33, 2, .56);
+  }
+  if (ship === 'hermit') {
+    const q = tuck * .2, col = '#f39a5f', B = .29;
+    body(.24, .15, col, [], '', .16 - q, .09, '', -.02);
+    body(.3, B, h, l.hull >= 3 ? [-.17, -.02, .13] : [-.1, .1], trim, -.1, -.05, '', .01);
+    for (const [f, a] of [[-.27, -.5], [-.27, .5], [-.1, 0], [.05, -.55], [.05, .55]]) { const u = Math.cos(a), v = Math.sin(a), r = B * Math.sqrt(1 - ((f + .1) / .3) ** 2) * .92; add(dir(f, -u * r, v * r)[2] + .06, () => { const p = [pt(f - .06, -.05 - u * r, v * r), pt(f - .03, -.05 - u * (r + .16), v * (r + .16)), pt(f + .06, -.05 - u * r, v * r)]; path(p); c.closePath(); c.strokeStyle = '#6b2a1c'; c.lineWidth = .04; c.stroke(); face(p, l.hull >= 2 ? trim : '#ffd9a6'); }); }
+    windows(-.03, -.06, .27, .95);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const f = -.24 + i * .13, m = wave(7, i * 2 + s) * .03 * (1 - tuck); pipe([[f, .17, s * .13], [f - .03 + m, .29 - q * .5, s * .27], [f + m, .37 - q, s * .25]], .05, col); }
+    for (const s of [-1, 1]) { // capit
+      const o = .05 + (wave(4, s) + 1) * .025 * (1 - tuck), f = .4 - q * 1.6, z = s * .25; pipe([[.18 - q, .14, s * .13], [.3 - q, .22, z], [f, .17, z]], .06, col);
+      fin([[f - .03, .17, z], [f + .02, .06 - o, z], [f + .2, .1 - o, z], [f + .09, .145 - o * .4, z]], [0, 0, 1], '#ff9468', .02); fin([[f - .03, .18, z], [f + .02, .27 + o, z], [f + .17, .24 + o, z], [f + .08, .2 + o * .4, z]], [0, 0, 1], '#ff9468', .02);
+    }
+    for (const s of [-1, 1]) lampAt([.2 - q, 0, s * .06], [.27 - q, -.2 + q + wave(4, s) * .01, s * .1], col); bit(.32 - q, .85, .8, .08); tanks(-.3, -.36, .2, .07);
+  }
+  if (ship === 'manta') {
+    const w = wave(drilling ? 5 : 3.2) * .1, y = (k: number) => -.02 - k * .05 + w * k * k * 1.5;
+    for (const s of [-1, 1]) { fin([[.24, -.02, s * .08], [.06, y(.6), s * .36], [-.2, y(1), s * .64], [-.24, y(.55), s * .34], [-.3, 0, s * .06]], [0, 1, 0], shade2(h, s * .0 - .06), -.02); fin([[.2, 0, s * .1], [.36, -.06, s * .19], [.3, 0, s * .08]], [0, 1, 0], shade2(h, .1)); add(dir(-.1, y(.7), s * .4)[2] + .05, () => { const a = pt(.02, y(.5) - .015, s * .3), b = pt(-.17, y(.95) - .015, s * .57); c.strokeStyle = trim === D ? '#bdf2ff' : trim; c.lineWidth = .025; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }); }
+    pipe([[-.3, 0, 0], [-.48, .02 + w * .3, wave(3) * .04], [-.64, w * .8, wave(3, .6) * .09], [-.82, .02 - w * .4, wave(3, 1.3) * .15]], .055, shade2(h, -.1));
+    body(.36, .155, h, l.hull >= 3 ? [-.24, -.16, .24] : [-.2, .24], trim, 0, 0, '#eae6ff'); windows(.1, -.075, .07, .8, .2); tanks(-.24, -.15, .2, .06); for (const s of [-1, 1]) lampAt([.2, .04, s * .09], [.3, .05, s * .13]); bit(.31, 1, .72);
+  }
+  if (ship === 'lantern') {
+    const w = wave(4) * .05, b = wave(2.4) * .02, tip: [number, number, number] = [.4, -.4 + b, 0];
+    propeller(-.45, .14); fin([[-.24, -.06, 0], [-.44, -.27, w], [-.38, 0, w * .6], [-.44, .26, w], [-.24, .06, 0]], [0, 0, 1], shade2(h, -.15));
+    body(.31, .285, h, l.hull >= 3 ? [-.2, -.12] : [-.17], trim, 0, 0, 'rgba(255,190,225,.35)'); windows(.02, -.05, .26, 1.02);
+    for (const s of [-1, 1]) fin([[-.02, .12, s * .24], [-.2, .26 + w, s * .4], [-.16, .1, s * .24]], [0, .6, .6], shade2(h, .05));
+    bit(.25, 1.1, .85, .06); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, u = Math.cos(a), v = Math.sin(a); add(dir(.3, .06 + u * .19, v * .19)[2] + .04, () => { const p = [pt(.21, .06 + Math.cos(a - .24) * .2, Math.sin(a - .24) * .2), pt(.35, .06 + u * .15, v * .15), pt(.21, .06 + Math.cos(a + .24) * .2, Math.sin(a + .24) * .2)]; path(p); c.closePath(); c.strokeStyle = '#3a1740'; c.lineWidth = .03; c.stroke(); face(p, '#fff7e2'); }); }
+    pipe([[.0, -.26, 0], [.1, -.44, 0], [.27, -.5 + b * .5, 0], tip], .045, '#c879bf'); tanks(-.2, -.29, .16, .07);
+    add(dir(...tip)[2] + .1, () => { const p = pt(...tip), R = .2 + l.lamp * .02 + tuck * .4 + wave(6) * .012, g = c.createRadialGradient(p[0], p[1], .01, p[0], p[1], R); g.addColorStop(0, 'rgba(255,240,150,.9)'); g.addColorStop(1, 'rgba(255,220,90,0)'); c.fillStyle = g; dot(c, p[0], p[1], R); c.fillStyle = '#4a2a10'; dot(c, p[0], p[1], .078); c.fillStyle = '#ffe45c'; dot(c, p[0], p[1], .06); c.fillStyle = '#fff'; dot(c, p[0] - .018, p[1] - .02, .024); });
+  }
+  if (ship === 'octo') {
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .5, u = Math.cos(a), v = Math.sin(a), w = wave(4, i * 1.3) * .06, m = wave(4, i * 1.3 + 1.2) * .07; pipe([[-.12, u * .15, v * .15], [-.3, u * .23 + w, v * .23], [-.47, u * .2 - w, v * .2 + m], [-.62, u * .26 + m, v * .26]], .085, shade2(h, i % 2 ? -.14 : 0)); }
+    body(.28, .27, h, l.hull >= 3 ? [-.08, .17, .22] : [.18], trim === D ? '#ffd23f' : trim, .03, -.03);
+    for (const [f, u, s, r] of [[-.12, -.6, .5, .035], [-.05, -.9, -.2, .028], [-.15, -.3, -.75, .032], [-.02, -.85, .4, .022], [-.14, .3, .8, .028]]) { const n = dir(f / .1, u, s); if (n[2] > .1) add(.05, () => { const p = pt(.03 + f, -.03 + u * .25, s * .25); c.fillStyle = shade(h, -.28); dot(c, p[0], p[1], r); }); }
+    windows(.07, -.05, .245, 1); tanks(-.12, -.31, .18, .07); for (const s of [-1, 1]) lampAt([.12, -.22, s * .1], [.22, -.25, s * .12]); bit(.27, 1, .95);
+  }
+  // Tanda evolusi: Mark II berjambul emas, Mark III bermahkota tiga
+  if (mark >= 2) for (const f of mark >= 3 ? [-.16, -.04, .08] : [-.04]) { const y = { goldfin: -.23, narwhal: -.18, hermit: -.33, manta: -.14, lantern: -.27, octo: -.28 }[ship], k = f === -.04 ? 1 : .7; fin([[f - .06, y, 0], [f - .07, y - .15 * k, 0], [f + .06, y, 0]], [0, 0, 1], '#ffd23f', .05); }
+  parts.sort((a, b) => a[0] - b[0]); for (const p of parts) p[1](); c.restore();
 }
+/** Seperti `shade`, tetapi hasilnya tetap heksadesimal supaya bisa diwarnai lagi. */
+function shade2(hex: string, a: number) { const n = parseInt(hex.slice(1), 16), f = (v: number) => Math.round(a < 0 ? v * (1 + a) : v + (255 - v) * a); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => f(v).toString(16).padStart(2, '0')).join(''); }
 
 // ---------- Relik ----------
 export function relic(c: Ctx, id: number) { // ruang -.5 sampai .5
