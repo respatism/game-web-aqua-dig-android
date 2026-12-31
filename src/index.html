@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Palung: Gali Harta Laut</title>
+<meta name="claude:search" content="Game arkade menggali dasar laut berbahasa Indonesia untuk layar sentuh. Pemain mengemudikan kapal selam kuning, mengebor lima bioma, menjaga oksigen, mengumpulkan harta, lalu menjual dan upgrade di dermaga. Bergaya kartun penuh warna, mirip Aqua Dig, Motherload, dan Dig Dug.">
+<meta name="description" content="Gali dasar laut, kumpulkan harta, dan naik sebelum napasmu habis.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b3b45">
+<meta name="mobile-web-app-capable" content="yes">
+<!--HEAD-->
+</head>
+<body>
+<canvas id="game" aria-label="Area permainan"></canvas>
+<div id="hud">
+  <div class="bars">
+    <div class="bar" id="o2w"><i id="o2"></i><span>O₂</span><b id="o2n"></b></div>
+    <div class="bar hp" id="hpw"><i id="hp"></i><span>Lambung</span><b id="hpn"></b></div>
+  </div>
+  <div class="nums"><span><i class="coin"></i><b id="money">0</b></span><span id="cargow">Kargo <b id="cargo"></b></span><span><b id="depth"></b></span></div>
+  <button class="round" data-a="pause" aria-label="Jeda dan pengaturan"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button class="round mute" data-a="mute" aria-label="Bisukan"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="x" d="M4 4l16 16"/></svg></button>
+  <div id="fevw"><i id="fev"></i><b id="combo"></b></div>
+</div>
+<div id="ctl">
+  <div id="pad" data-d="-1" aria-label="Tombol arah"><i></i><i></i><i></i><i></i></div>
+  <div id="gads"></div>
+</div>
+<div id="stick"><i></i></div>
+<div id="banner"></div>
+<div id="tip" role="status"></div>
+<div id="toast" role="status"></div>
+
+<div class="panel" id="title">
+  <h1>Palung</h1>
+  <div class="start"><p id="t-info"></p><button class="big" id="t-play" data-a="play">Mulai menyelam</button><div class="two"><button class="alt" data-a="pause">Pengaturan</button><button class="alt" id="t-inst" hidden>Pasang di HP</button></div></div>
+</div>
+<div class="panel" id="dock" hidden><div class="sheet tall">
+  <header><h2>Dermaga</h2><span class="purse"><i class="coin"></i><b id="d-money"></b></span><button class="round" data-a="pause" aria-label="Pengaturan"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button></header>
+  <div class="rec" id="d-rec"></div>
+  <nav id="d-tabs" role="tablist"></nav>
+  <canvas id="d-pre" aria-hidden="true"></canvas>
+  <div id="d-body"></div>
+  <footer><button class="big" data-a="dive">Selam</button></footer>
+</div></div>
+<div class="panel" id="station" hidden><div class="sheet"><h2 id="s-t"></h2><div id="s-b"></div><button class="big" data-a="stay">Lanjut menggali</button><button class="alt" data-a="surface">Naik kabel ke dermaga</button></div></div>
+<div class="panel" id="found" hidden><div class="sheet show"><div id="f-b"></div><button class="big" data-a="stay">Simpan ke museum</button></div></div>
+<div class="panel" id="dead" hidden><div class="sheet"><h2>Kapalmu tumbang</h2><p id="x-b"></p><button class="big" data-a="home">Ke dermaga</button></div></div>
+<div class="panel" id="win" hidden><div class="sheet show"><div id="w-b"></div><button class="big" data-a="home">Pulang sebagai legenda</button></div></div>
+<div class="panel" id="pause" hidden><div class="sheet"><h2>Jeda</h2><div id="p-b"></div><button class="big" id="p-r" data-a="resume"></button></div></div>
+<!--SCRIPT-->
+</body>
+</html>

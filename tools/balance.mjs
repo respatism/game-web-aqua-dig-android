@@ -1,0 +1,50 @@
+// Bot memainkan game tanpa layar untuk memeriksa keseimbangan: node tools/balance.mjs [seed]
+import { build } from 'esbuild';
+const src = `export * from './game'; export * as C from './config'; export { fresh, encode, decode } from './save';`;
+const out = (await build({ stdin: { contents: src, resolveDir: 'src', loader: 'ts' }, bundle: true, write: false, format: 'esm' })).outputFiles[0].text;
+const { Game, C, fresh, encode, decode } = await import('data:text/javascript;base64,' + Buffer.from(out).toString('base64'));
+let sd = Number(process.argv[2]) || 1; Math.random = () => { sd = (sd * 1664525 + 1013904223) % 4294967296; return sd / 4294967296; };
+const nil = new Proxy({}, { get: () => () => { } }), input = { dir: -1, update() { }, arrived() { }, reset() { this.dir = -1; } };
+const s = fresh(); s.tips = []; let deaths = {}, won = 0, died = false, mins = 0, relics = 0, feverN = 0;
+const g = new Game(s, input, nil, { toast: m => { if (m.startsWith('FEVER')) feverN++; }, tip() { }, dock() { }, station() { }, relic() { relics++; }, dead: c => { deaths[c] = (deaths[c] || 0) + 1; died = true; }, win() { won = mins; }, biome() { }, save() { } });
+const W = C.W; let path = [];
+// Dijkstra sederhana: biaya = waktu gali/berenang
+function route(goal, cap = 4000) {
+  const { cx, cy } = g.p, dist = new Map([[cy * W + cx, 0]]), prev = new Map(), q = [[0, cy * W + cx]], pw = g.st.power, v = 1 / g.st.speed; let n = 0;
+  while (q.length && n++ < cap) {
+    let bi = 0; for (let i = 1; i < q.length; i++) if (q[i][0] < q[bi][0]) bi = i; const [d, k] = q[bi]; q[bi] = q[q.length - 1]; q.pop(); if (d > dist.get(k)) continue;
+    const x = k % W, y = (k / W) | 0; if (goal(x, y, d)) { const r = []; let c = k; while (prev.has(c)) { r.unshift(c); c = prev.get(c); } return { r, d }; }
+    for (let i = 0; i < 4; i++) { const nx = x + C.DX[i], ny = y + C.DY[i], t = g.w.get(nx, ny); if (nx < 0 || nx >= W || ny < 0 || t === C.BEDROCK || t === C.MINE || (t === C.MAGMA && s.lv.drill < 4)) continue; if (t === C.HARD && s.lv.drill < C.HARD_REQ[C.biomeAt(ny)]) continue;
+      const gr = C.GRADE[C.biomeAt(ny)], c = d + v + (C.isSolid(t) ? (t === C.SOFT ? .24 : t === C.HARD ? 1.3 : t === C.BOULDER ? 3 : .5) * gr / pw : 0), nk = ny * W + nx; if (c < (dist.get(nk) ?? 1e9)) { dist.set(nk, c); prev.set(nk, k); q.push([c, nk]); } }
+  } return null;
+}
+const log = [], order = ['drill', 'oxy', 'cargo', 'hull', 'engine', 'lamp']; let home = false, dives = 0, stuck = 0;
+function shop() { for (let i = 0; i < 3; i++) if (s.contracts[i].have >= s.contracts[i].need) g.claim(i); for (; ;) { const k = [...order].sort((a, b) => up(a) - up(b))[0]; if (s.lv[k] >= 5 || !g.buy(k)) break; log.push(`${mins.toFixed(0)}m ${k}${s.lv[k]}`); } dives++; home = false; path = []; const st = Math.max(0, ...s.stations.filter(b => b * C.ZONE < g.st.safe - 10)); if (st) g.travel(st); else g.leave(); }
+const up = k => s.lv[k] >= 5 ? 1e9 : C.UPGRADES.find(u => u.key === k).cost[s.lv[k]] * (k === 'lamp' ? 1.6 : 1);
+function think() {
+  const p = g.p;
+  {
+    if (path.length && path[0] === p.cy * W + p.cx) path.shift();
+    if (path.length) { const k = path[0], dx = k % W - p.cx, dy = ((k / W) | 0) - p.cy; if (Math.abs(dx) + Math.abs(dy) !== 1) path = []; }
+    if (!path.length) {
+      const st = C.OFF + Math.floor((p.cy - C.OFF) / C.ZONE) * C.ZONE, up = s.stations.includes(C.biomeAt(p.cy)) && C.biomeAt(p.cy) > 0, back = route((x, y) => up ? x === C.DOCKX && y === st : y === 0 && Math.abs(x - C.DOCKX) < 2, 9000);
+      if (g.load >= g.st.cap || !back || p.o2 < back.d * 1.35 + 9 || p.hp < g.st.hp * .3) home = true;
+      if (home) path = back?.r ?? [];
+      else { const safe = C.OFF + g.st.safe - 2, r = route((x, y, d) => { const t = g.w.get(x, y); return y < safe && (t >= C.ORE || t === C.CHEST || t === C.RELIC || (t === C.BUBBLE && p.o2 < g.st.o2 * .8) || t === C.HEART) && (y >= p.cy - 1 || d < 1) && d < 5; }, 500) || route((x, y) => y >= Math.min(safe, p.cy + 4)); path = r?.r.slice(0, 6) ?? []; if (!path.length) home = true; }
+    }
+    if (path.length) { const k = path[0], dx = k % W - p.cx, dy = ((k / W) | 0) - p.cy; input.dir = dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3; } else { input.dir = -1; if (++stuck > 4000) { stuck = 0; g.mode = 'dead'; died = true; } }
+  }
+}
+input.arrived = think; // bot membelok tepat saat tiba di petak
+g.mode = 'play'; const T0 = Date.now(), limit = 240;
+while (mins < limit && !won && Date.now() - T0 < 40000) {
+  if (g.mode === 'panel') { if (g.p.cy === 0) shop(); else if (g.p.cy > 5) { if (home) { s.money = Math.max(0, s.money - 80); g.dock(); } else { path = []; g.mode = 'play'; } } continue; }
+  if (died) { died = false; g.dock(); continue; }
+  const p = g.p;
+  if (!p.moving) think();
+  g.update(1 / 40); mins += 1 / 40 / 60;
+  for (const k of ['x', 'y', 'hp', 'o2']) if (!Number.isFinite(p[k])) throw new Error('NaN pada ' + k);
+  if (C.isSolid(g.w.get(p.cx, p.cy)) && g.mode === 'play') { const f = g.w.get(p.cx, p.cy); if (f !== C.BOULDER) throw new Error('Pemain di dalam blok ' + f); }
+}
+const r = decode(encode(s)); if (!r || r.money !== s.money || r.grid !== s.grid) throw new Error('Simpanan tidak utuh');
+console.log(`${won ? 'MENANG menit ' + won.toFixed(0) : 'berhenti menit ' + mins.toFixed(0)} | selam ${dives} | terdalam ${s.best} m | relik ${relics} | fever ${feverN} | kontrak ${s.done} | koin ${s.earned}\nkematian ${JSON.stringify(deaths)}\n${log.join(', ')}`);

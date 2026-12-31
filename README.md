@@ -1,1 +1,45 @@
-# game-web-aqua-dig-android
+# Palung: Gali Harta Laut
+
+Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + TypeScript, tanpa library saat berjalan, tanpa berkas gambar atau suara (semuanya prosedural).
+
+## Main di Android
+
+### Lewat GitHub Pages (bisa dipasang sebagai aplikasi)
+1. Setiap push ke branch `main` menjalankan deploy otomatis.
+2. Di repositori: **Settings → Pages → Source: GitHub Actions**.
+3. Buka tab **Actions**, jalankan ulang "Deploy ke GitHub Pages" bila proses pertama gagal karena langkah 2 belum aktif.
+4. Buka `https://zaleralexi.github.io/game-web-aqua-dig-android/` di Chrome Android.
+5. Ketuk **Pasang di HP** di layar judul, atau menu ⋮ → **Tambahkan ke Layar Utama**. Setelah itu game bisa dimainkan tanpa internet.
+
+### Host lain
+```
+npm install
+npm run deploy:netlify      # atau deploy:vercel, deploy:cloudflare
+```
+Tanpa terminal: seret folder `dist/` ke https://app.netlify.com/drop
+
+### Wi-Fi yang sama (tes cepat)
+```
+npm install
+npm start
+```
+Buka alamat "Di HP" yang tercetak, misalnya `http://192.168.1.5:8080`. Alamat `http://` cukup untuk bermain, tetapi pemasangan dan mode offline butuh HTTPS.
+
+## Cara bermain
+- Tabrakkan bor ke blok untuk menggali. Naik ke kapal induk untuk menjual, mengisi oksigen, dan upgrade.
+- Kontrol: joystick mengambang, D-pad, atau tap arah (ganti di Jeda). Keyboard: panah/WASD, `1`-`5` untuk alat, `Esc` untuk jeda.
+- Bor adalah senjata: hadapkan ke makhluk untuk melawannya.
+- Batu bulat jatuh bila bawahnya kosong. Pancing makhluk ke bawahnya.
+- Harta beruntun mengisi bar Fever.
+- Stasiun di tiap batas bioma menjadi titik turun permanen.
+- Tujuan akhir: Jantung Palung di 600 m. Setelahnya terbuka perairan yang lebih ganas.
+
+## Pengembangan
+| Perintah | Guna |
+| --- | --- |
+| `npm run dev` | Build otomatis + server lokal |
+| `npm run build` | Cek tipe, lalu hasil di `dist/` dan `dist-single/index.html` (satu berkas) |
+| `npm test` | Simulasi keseimbangan + uji browser (butuh Playwright) |
+| `npm run icons` | Membuat ulang ikon dari sprite |
+
+Angka keseimbangan (harga, kekerasan, bahaya, bonus relik) ada di `src/config.ts`. Progres tersimpan di `localStorage` per alamat situs; pindahkan lewat Jeda → Pindahkan atau hapus progres.

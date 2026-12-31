@@ -1,0 +1,495 @@
+import * as C from './config';
+import { World, hash } from './world';
+import { Save, Contract } from './save';
+import { Sound } from './audio';
+import { Input } from './input';
+
+const { W, H, OFF, DOCKX, DX, DY } = C;
+const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
+const pick = <T,>(a: T[]) => a[(Math.random() * a.length) | 0];
+export const OPP = [2, 3, 0, 1];
+
+export interface Creature { d: C.CreatureDef; x: number; y: number; cx: number; cy: number; ox: number; oy: number; k: number; moving: boolean; dir: number; hp: number; max: number; hit: number; mad: boolean; wait: number; t: number }
+export interface Fall { x: number; y: number; wait: number; done?: boolean }
+export interface Bomb { x: number; y: number; t: number; max: number; r: number; mine: boolean }
+export interface Item { x: number; y: number; t: number; vx: number; vy: number }
+export interface Part { x: number; y: number; vx: number; vy: number; life: number; max: number; s: number; col: string; kind: 'chip' | 'bub' | 'spark' | 'fire' | 'ring' | 'ore'; o?: number }
+export interface Txt { x: number; y: number; s: string; col: string; t: number; big: boolean }
+export interface Stats { power: number; o2: number; hp: number; safe: number; cap: number; speed: number; light: number; magnet: number }
+export interface Receipt { rows: { ore: number; n: number; sum: number }[]; total: number; rate: number }
+
+export interface Hooks {
+  toast(msg: string, kind?: 'info' | 'warn' | 'good'): void;
+  tip(id: string, msg: string): void;
+  dock(r: Receipt): void; station(b: number, r: Receipt, first: boolean): void;
+  relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; save(): void;
+}
+
+export const has = (s: Save, k: C.BonusKey) => s.relics.reduce((a, id) => a + (C.RELICS[id].k === k ? C.RELICS[id].v : 0), 0);
+export const sets = (s: Save) => [0, 1, 2, 3, 4].filter(b => [0, 1, 2].every(i => s.relics.includes(b * 3 + i))).length;
+export function statsOf(s: Save): Stats {
+  const l = s.lv;
+  return {
+    power: C.T_DRILL[l.drill] * (1 + has(s, 'drill')), o2: Math.round(C.T_O2[l.oxy] * (1 + has(s, 'o2'))), hp: Math.round(C.T_HP[l.hull] * (1 + has(s, 'hp'))),
+    safe: C.T_SAFE[l.hull], cap: C.T_CARGO[l.cargo] + has(s, 'cargo'), speed: C.T_SPEED[l.engine] * (1 + has(s, 'speed')),
+    light: C.T_LIGHT[l.lamp] * (1 + has(s, 'light')), magnet: l.cargo >= 2 ? 2.2 : .75,
+  };
+}
+export function price(s: Save, ore: number) {
+  const o = C.ORES[ore]; let m = 1 + has(s, 'sell') + sets(s) * .05 + s.tier * .5;
+  if ((o.cat === 'laut' || o.cat === 'logam') && s.lv.cargo >= 3) m *= 1.2;
+  if (o.cat === 'permata') m *= (s.lv.cargo >= 4 ? 1.25 : 1) * (1 + has(s, 'gem'));
+  if (o.cat === 'artefak' && s.lv.cargo >= 5) m *= 1.6;
+  return Math.round(o.val * m);
+}
+
+export class Game {
+  w!: World; st!: Stats;
+  mode: 'title' | 'play' | 'panel' | 'rise' | 'dead' = 'title';
+  t = 0;
+  p = { x: DOCKX, y: 0, cx: DOCKX, cy: 0, ox: DOCKX, oy: 0, k: 1, moving: false, dir: 1, flip: 1, hp: 1, o2: 1, shield: 0, inv: 0, drilling: 0, load: 0, reserve: true, sonar: 0, push: false };
+  creatures: Creature[] = []; falls: Fall[] = []; bombs: Bomb[] = []; items: Item[] = []; parts: Part[] = []; texts: Txt[] = [];
+  combo = 0; comboT = 0; fever = 0; feverT = 0; shake = 0; hurtFlash = 0; riseT = 0;
+  private dig = { x: -1, y: -1, k: 0 };
+  private tSpawn = 0; private tScan = 0; private tLow = 0; private tClank = 0; private tBub = 0; private tPart = 0; private tSave = 0; private lastBiome = -1; private shown = 0;
+  get dig0() { return this.dig; }
+
+  constructor(public s: Save, public input: Input, public snd: Sound, public hk: Hooks) { this.boot(s); }
+
+  boot(s: Save) {
+    this.s = s;
+    const fresh = !s.grid;
+    this.w = new World(s.seed, C.RELICS.map((_, i) => i).filter(i => !s.relics.includes(i)), s.grid);
+    if (fresh) s.grid = this.w.dump();
+    while (s.contracts.length < 3) s.contracts.push(this.newContract());
+    this.restat(); this.clear();
+    const p = this.p;
+    p.hp = s.p.hp > 0 ? Math.min(s.p.hp, this.st.hp) : this.st.hp; p.o2 = s.p.o2 > 0 ? Math.min(s.p.o2, this.st.o2) : this.st.o2;
+    if (this.w.solid(s.p.x, s.p.y)) this.place(DOCKX, 0); else this.place(s.p.x, s.p.y);
+    this.lastBiome = s.p.y >= OFF ? C.biomeAt(s.p.y) : -1;
+  }
+  restat() { this.st = statsOf(this.s); }
+  private clear() { this.creatures = []; this.falls = []; this.bombs = []; this.items = []; this.parts = []; this.texts = []; this.combo = this.fever = this.feverT = 0; }
+  place(x: number, y: number) { const p = this.p; p.x = p.cx = p.ox = x; p.y = p.cy = p.oy = y; p.k = 1; p.moving = false; this.dig.x = -1; }
+  sync() { // salin keadaan ke simpanan
+    const p = this.p; for (const f of this.falls) if (!f.done && f.wait <= 0 && this.w.get(f.x, Math.floor(f.y)) === C.EMPTY) this.w.set(f.x, Math.floor(f.y), C.BOULDER);
+    this.s.grid = this.w.dump(); this.s.p = { x: p.cx, y: p.cy, hp: p.hp, o2: p.o2 };
+  }
+  get load() { return this.s.cargo.reduce((a, b) => a + b, 0); }
+  get zone() { return C.biomeAt(this.p.cy); }
+  get grade() { return C.GRADE[this.zone] * (1 + this.s.tier * .3); }
+
+  // ---------- Kontrak ----------
+  newContract(): Contract {
+    const s = this.s, b = Math.min(4, Math.max(0, Math.floor((s.best / C.M) / C.ZONE))), used = s.contracts.map(c => c.kind);
+    const kind = pick((['ore', 'ore', 'chest', 'fever', 'kill', 'depth'] as const).filter(k => k === 'ore' || (!used.includes(k) && (k !== 'depth' || s.best < C.ZONE * C.ZONES * C.M - 60))));
+    const base = [90, 380, 1300, 4200, 12000][b] * (1 + s.tier * .5);
+    if (kind === 'depth') { const need = Math.min(C.ZONE * C.ZONES * C.M - 6, Math.ceil((s.best + rnd(50, 25)) / 5) * 5); return { kind, arg: 0, need, have: 0, pay: Math.round(base * 1.2) }; }
+    if (kind === 'ore') { const arg = b * 3 + pick([0, 0, 1, 1, 2]), need = [6, 4, 2][arg % 3] + (Math.random() * 3 | 0); return { kind, arg, need, have: 0, pay: Math.round(C.ORES[arg].val * need * 1.1 / 5) * 5 + 30 }; }
+    return { kind, arg: 0, need: kind === 'chest' ? 3 : kind === 'fever' ? 2 : 4 + b, have: 0, pay: Math.round(base) };
+  }
+  private event(kind: Contract['kind'], n: number, arg = 0) {
+    for (const c of this.s.contracts) {
+      if (c.kind !== kind || c.have >= c.need || (kind === 'ore' && c.arg !== arg)) continue;
+      c.have = kind === 'depth' ? Math.max(c.have, n) : c.have + n;
+      if (c.have >= c.need) { this.hk.toast('Kontrak selesai! Ambil hadiahnya di dermaga.', 'good'); this.snd.coin(); }
+    }
+  }
+  payOf(c: Contract) { return Math.round(c.pay * (1 + has(this.s, 'contract'))); }
+  claim(i: number) {
+    const c = this.s.contracts[i]; if (!c || c.have < c.need) return 0;
+    const pay = this.payOf(c); this.money(pay); this.s.done++; this.s.contracts.splice(i, 1); this.s.contracts.splice(i, 0, this.newContract()); return pay;
+  }
+  money(n: number) { this.s.money += n; this.s.earned += n; }
+
+  // ---------- Dermaga ----------
+  sell(rate = 1): Receipt {
+    const rows: Receipt['rows'] = []; let total = 0;
+    this.s.cargo.forEach((n, ore) => { if (n) { const sum = Math.round(price(this.s, ore) * n * rate); rows.push({ ore, n, sum }); total += sum; this.s.cargo[ore] = 0; } });
+    this.money(total); return { rows, total, rate };
+  }
+  refill() { this.restat(); this.p.hp = this.st.hp; this.p.o2 = this.st.o2; this.p.reserve = true; }
+  dock() {
+    this.clear(); this.place(DOCKX, 0); this.p.flip = 1; this.p.dir = 1; this.refill(); this.lastBiome = -1;
+    const r = this.sell(); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.dock(r);
+  }
+  leave() { // dari dermaga kembali ke laut
+    if (this.p.cy === 0) { this.place(DOCKX, 1); this.s.dives++; this.p.dir = 2; }
+    this.refill(); this.mode = 'play'; this.sync(); this.hk.save();
+  }
+  travel(b: number) { this.clear(); this.place(DOCKX, OFF + b * C.ZONE); this.refill(); this.lastBiome = b - 1; this.mode = 'play'; this.s.dives++; this.sync(); this.hk.save(); }
+  newSea(next: boolean) {
+    if (next) { this.s.tier++; this.s.won = false; }
+    this.s.seed = (Math.random() * 1e9) | 0; this.s.grid = ''; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.boot(this.s);
+  }
+  buy(key: C.UpKey) {
+    const lv = this.s.lv[key], cost = C.UPGRADES.find(u => u.key === key)!.cost[lv];
+    if (lv >= 5 || this.s.money < cost) return false;
+    this.s.money -= cost; this.s.lv[key]++; this.refill(); return true;
+  }
+  gadCost(g: C.Gadget) { return Math.round(g.cost * (1 + Math.floor((this.s.best / C.M) / C.ZONE) * .8) / 5) * 5; }
+  buyGad(key: C.GadKey) {
+    const g = C.GADGETS.find(v => v.key === key)!, c = this.gadCost(g);
+    if (this.s.gad[key] >= C.GAD_MAX || this.s.money < c) return false;
+    this.s.money -= c; this.s.gad[key]++; return true;
+  }
+
+  // ---------- Gadget ----------
+  use(key: C.GadKey) {
+    if (this.mode !== 'play') return;
+    const s = this.s, p = this.p;
+    if (!s.gad[key]) { this.snd.deny(); this.hk.toast('Stok habis. Beli lagi di dermaga.', 'warn'); return; }
+    if (key === 'shield' && p.shield > 1) return;
+    if (key === 'sonar' && p.sonar > 1) return;
+    if (key === 'can' && p.o2 > this.st.o2 * .95) { this.hk.toast('Oksigen masih penuh.'); return; }
+    if (key === 'buoy' && p.cy < 2) return;
+    s.gad[key]--;
+    if (key === 'bomb') { this.bombs.push({ x: Math.round(p.x), y: Math.round(p.y), t: 1.4, max: 1.4, r: 2.6, mine: false }); this.snd.click(); this.hk.tip('bomb', 'Bom terpasang. Cepat menjauh!'); }
+    if (key === 'buoy') { this.mode = 'rise'; this.riseT = 0; this.input.reset(); this.snd.drill(false, 0, 0); this.snd.rise(); }
+    if (key === 'sonar') { p.sonar = 12; this.snd.sonar(); this.ring(p.x, p.y, '#8ff4ff', 9); }
+    if (key === 'shield') { p.shield = 8; this.snd.shield(); this.ring(p.x, p.y, '#fff', 2); }
+    if (key === 'can') { p.o2 = Math.min(this.st.o2, p.o2 + this.st.o2 * .6); this.snd.bubble(); this.text(p.x, p.y - .6, '+O₂', '#8ff4ff', true); }
+  }
+
+  // ---------- Efek ----------
+  part(q: Partial<Part> & { x: number; y: number; kind: Part['kind'] }) { if (this.parts.length > 240) this.parts.shift(); const l = q.life ?? .6; this.parts.push({ vx: 0, vy: 0, s: .1, col: '#fff', ...q, life: l, max: l }); }
+  chips(x: number, y: number, col: string, n: number, v = 3) { for (let i = 0; i < n; i++) this.part({ x: x + rnd(.4, -.4), y: y + rnd(.4, -.4), vx: rnd(v, -v), vy: rnd(v * .6, -v), s: rnd(.17, .06), col, kind: 'chip', life: rnd(.8, .35) }); }
+  ring(x: number, y: number, col: string, r: number) { this.part({ x, y, kind: 'ring', col, s: r, life: .7 }); }
+  text(x: number, y: number, s: string, col = '#fff', big = false) { if (this.texts.length > 14) this.texts.shift(); this.texts.push({ x, y, s, col, t: 1.1, big }); }
+  vibe(ms: number | number[]) { if (this.s.set.vibe) try { navigator.vibrate?.(ms); } catch { /* tidak didukung */ } }
+
+  // ---------- Loop utama ----------
+  update(dt: number) {
+    this.t += dt; this.shake = Math.max(0, this.shake - dt * 2.4); this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);
+    this.updateFx(dt);
+    if (this.mode === 'rise') return this.updateRise(dt);
+    if (this.mode !== 'play') { this.snd.drill(false, 0, 0); return; }
+    const p = this.p;
+    p.inv = Math.max(0, p.inv - dt); p.shield = Math.max(0, p.shield - dt); p.sonar = Math.max(0, p.sonar - dt);
+    p.drilling = Math.max(0, p.drilling - dt * 6); p.push = false;
+    this.input.update(dt); this.move(dt);
+    if (this.mode !== 'play') return;
+    p.x = p.ox + (p.cx - p.ox) * p.k; p.y = p.oy + (p.cy - p.oy) * p.k;
+    this.snd.drill(p.push, this.s.lv.drill, this.feverT > 0 ? 1 : p.load);
+    this.life(dt); if (this.mode !== 'play') return;
+    this.updateFalls(dt); this.updateBombs(dt); this.updateItems(dt); this.updateVents(); this.updateCreatures(dt); this.spawner(dt);
+    if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; } else if (this.feverT <= 0) this.fever = Math.max(0, this.fever - dt * 5);
+    if (this.feverT > 0) { this.feverT -= dt; this.fever = Math.max(0, this.feverT / this.feverLen * 100); }
+    if ((this.tSave += dt) > 12) { this.tSave = 0; this.sync(); this.hk.save(); }
+  }
+  get feverLen() { return 8 + has(this.s, 'fever'); }
+
+  private updateRise(dt: number) {
+    const p = this.p; this.riseT += dt; p.dir = 0;
+    p.y -= dt * (6 + this.riseT * 90); for (let i = 0; i < 3; i++) this.part({ x: p.x + rnd(.4, -.4), y: p.y + .6, vy: 2, kind: 'bub', s: rnd(.2, .06), life: .9 });
+    if (p.y <= .2) { p.y = 0; this.dock(); }
+  }
+
+  private move(dt: number) {
+    const p = this.p; let left = dt;
+    for (let guard = 0; guard < 4 && left > 1e-5; guard++) {
+      const d = this.input.dir;
+      if (p.moving) {
+        const md = this.dirOf(p.cx - p.ox, p.cy - p.oy);
+        if (d === OPP[md] && !this.w.solid(p.ox, p.oy)) { [p.cx, p.ox] = [p.ox, p.cx];[p.cy, p.oy] = [p.oy, p.cy]; p.k = 1 - p.k; this.face(d); }
+        const dir = this.dirOf(p.cx - p.ox, p.cy - p.oy);
+        let v = this.st.speed; const cu = this.w.current(p.cx, p.cy);
+        if (cu && (dir === 1 || dir === 3)) { const along = (dir === 1 ? 1 : -1) === cu; v *= along ? 1.7 : this.s.lv.engine >= 2 ? 1 : .42; }
+        if (d < 0 && cu) v = Math.min(v, 2);
+        if (dir === 0 && this.s.lv.engine >= 4) v *= 1.5;
+        if (this.feverT > 0) v *= 1.15;
+        const need = (1 - p.k) / v;
+        if (need > left) { p.k += v * left; return; }
+        left -= need; p.k = 1; p.moving = false; this.arrive(); if (this.mode !== 'play') return;
+        continue;
+      }
+      if (d < 0) {
+        const cu = this.w.current(p.cx, p.cy);
+        if (cu && this.s.lv.engine < 2 && !this.w.solid(p.cx + cu, p.cy)) { this.go(p.cx + cu, p.cy); continue; }
+        this.dig.k = Math.max(0, this.dig.k - left); return;
+      }
+      this.face(d);
+      const nx = p.cx + DX[d], ny = p.cy + DY[d];
+      if (ny < 0) return;
+      if (this.w.solid(nx, ny)) { this.drill(nx, ny, d, left); return; }
+      this.go(nx, ny);
+    }
+  }
+  private dirOf(dx: number, dy: number) { return dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3; }
+  private face(d: number) { this.p.dir = d; if (d === 1) this.p.flip = 1; if (d === 3) this.p.flip = -1; }
+  private go(x: number, y: number) { const p = this.p; p.ox = p.cx; p.oy = p.cy; p.cx = x; p.cy = y; p.k = 0; p.moving = true; }
+
+  private arrive() {
+    const p = this.p, s = this.s, w = this.w; this.input.arrived();
+    if (p.cy === 0 && Math.abs(p.cx - DOCKX) <= 2) return this.dock();
+    const t = w.get(p.cx, p.cy);
+    if (t === C.BUBBLE) this.popBubble(p.cx, p.cy);
+    if (t === C.STATION) {
+      const b = Math.round((p.cy - OFF) / C.ZONE), first = !s.stations.includes(b);
+      if (first) { s.stations.push(b); this.snd.relic(); }
+      this.refill(); const r = this.sell(.75); this.place(p.cx, p.cy); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.station(b, r, first); return;
+    }
+    const m = C.depthM(p.cy);
+    if (p.cy >= OFF && m > s.best) { s.best = m; this.event('depth', m); }
+    if (p.cy >= OFF) { const b = this.zone; if (b !== this.lastBiome) { this.lastBiome = b; this.hk.biome(b); } }
+    if (w.current(p.cx, p.cy)) this.hk.tip('cur', 'Arus kuat! Ikuti arahnya untuk melaju, atau keluar lewat atas/bawah.');
+  }
+  private popBubble(x: number, y: number) {
+    this.w.set(x, y, C.EMPTY);
+    const g = Math.max(14, this.st.o2 * .16) * (1 + has(this.s, 'bubble')) * (this.s.lv.oxy >= 3 ? 2 : 1);
+    this.p.o2 = Math.min(this.st.o2, this.p.o2 + g); this.snd.bubble(); this.text(x, y - .4, `+${Math.round(g)} O₂`, '#a5f3ff');
+    for (let i = 0; i < 8; i++) this.part({ x: x + rnd(.3, -.3), y: y + rnd(.3, -.3), vx: rnd(1.5, -1.5), vy: rnd(-1, -3), kind: 'bub', s: rnd(.16, .06), life: 1 });
+  }
+
+  private hardness(t: number, y: number) {
+    const b = t >= C.ORE ? Math.max(C.biomeAt(y), Math.floor((t - C.ORE) / 3)) : C.biomeAt(y), g = C.GRADE[b];
+    return g * (t === C.SOFT ? .24 : t === C.HARD ? 1.3 : t === C.VENT ? 1.2 : t === C.BOULDER ? 1 : t === C.RELIC ? 2.2 : t === C.HEART ? 5 : t === C.MINE ? .3 : t === C.CHEST ? .7 : t === C.MAGMA ? .5 : .48);
+  }
+  private drill(x: number, y: number, d: number, dt: number) {
+    const p = this.p, t = this.w.get(x, y), lv = this.s.lv.drill;
+    p.push = true; p.drilling = 1;
+    const tipX = p.cx + DX[d] * .55, tipY = p.cy + DY[d] * .55;
+    const req = t === C.HARD ? C.HARD_REQ[C.biomeAt(y)] : 0;
+    if (t === C.BEDROCK || lv < req) {
+      p.load = 0; if ((this.tClank -= dt) <= 0) { this.tClank = .28; this.snd.clank(); this.sparks(tipX, tipY, d, 3); if (t !== C.BEDROCK) this.text(x, y - .3, `Butuh bor ${C.UPGRADES[0].tiers[req]}`, '#ffd3cc'); }
+      return;
+    }
+    if (this.dig.x !== x || this.dig.y !== y) this.dig = { x, y, k: 0 };
+    const h = this.hardness(t, y); p.load = Math.min(1, h / this.st.power / 1.2);
+    this.dig.k += dt * this.st.power * (this.feverT > 0 ? 2.6 : 1) / h;
+    if ((this.tPart -= dt) <= 0) { this.tPart = .045; this.chips(tipX, tipY, this.colOf(t, y), 1, 2.5); if (lv > 0 || this.feverT > 0) this.sparks(tipX, tipY, d, lv >= 4 ? 2 : 1); }
+    if (this.dig.k >= 1) {
+      this.dig.x = -1; this.dig.k = 0; this.breakTile(x, y, true);
+      const extra: number[][] = [];
+      if (lv >= 3) extra.push([x + DX[d], y + DY[d]]);
+      if (lv >= 5) extra.push([x + DY[d], y + DX[d]], [x - DY[d], y - DX[d]]);
+      for (const [ex, ey] of extra) {
+        const e = this.w.get(ex, ey);
+        if (e === C.SOFT || e === C.MED || e >= C.ORE || e === C.CHEST || (e === C.HARD && lv >= C.HARD_REQ[C.biomeAt(ey)])) this.breakTile(ex, ey, true);
+      }
+    }
+  }
+  private sparks(x: number, y: number, d: number, n: number) {
+    const lv = this.s.lv.drill, cols = this.feverT > 0 ? ['#fff', '#ffe45c', '#ff9d2e'] : [['#ffb36b'], ['#ffe9a8', '#ffb347'], ['#d8f0ff', '#8fd0ff'], ['#fff', '#9ffcff'], ['#ff8cf0', '#ffd0fb'], ['#b9ff9e', '#ffe27a']][lv];
+    for (let i = 0; i < n; i++) this.part({ x, y, vx: -DX[d] * rnd(5, 1) + rnd(4, -4), vy: -DY[d] * rnd(5, 1) + rnd(4, -4), kind: 'spark', col: pick(cols), s: rnd(.09, .04), life: rnd(.35, .15) });
+  }
+  colOf(t: number, y: number) { const b = C.BIOMES[C.biomeAt(y)]; return t >= C.ORE ? C.ORES[t - C.ORE].col : t === C.HARD || t === C.VENT ? b.hard : t === C.MAGMA ? '#ff8a2e' : t === C.SOFT ? b.soft : b.med; }
+
+  breakTile(x: number, y: number, mine: boolean) {
+    const t = this.w.get(x, y), w = this.w; if (t === C.EMPTY || t === C.BEDROCK || t === C.STATION || (t === C.HEART && !mine)) return;
+    w.set(x, y, C.EMPTY); this.chips(x, y, this.colOf(t, y), t === C.SOFT ? 7 : 11);
+    this.part({ x, y, vy: -1.6, kind: 'bub', s: rnd(.13, .06), life: 1.1 });
+    if (t === C.BUBBLE) return;
+    if (mine) { this.snd.crack(t === C.HARD || t === C.BOULDER); if (t !== C.SOFT) this.shake = Math.max(this.shake, .12); }
+    if (t >= C.ORE) this.treasure(t - C.ORE, x, y, mine);
+    else if (t === C.CHEST) {
+      const b = C.biomeAt(y), c = Math.round([45, 170, 520, 1500, 4200][b] * rnd(1.4, .7) * (1 + has(this.s, 'chest')) * (1 + this.s.tier * .5));
+      this.money(c); this.snd.chest(); this.text(x, y - .4, `+${c}`, '#ffe45c', true); this.event('chest', 1); this.chain(11); this.ring(x, y, '#ffe45c', 1.6);
+      for (let i = 0; i < 12; i++) this.part({ x, y, vx: rnd(3, -3), vy: rnd(-1, -5), kind: 'spark', col: '#ffd23f', s: .1, life: .7 });
+      if (Math.random() < .35) { const g = pick(C.GADGETS); if (this.s.gad[g.key] < C.GAD_MAX) { this.s.gad[g.key]++; this.hk.toast(`Peti berisi ${g.name}!`, 'good'); } }
+    } else if (t === C.RELIC) {
+      const b = C.biomeAt(y), left = [0, 1, 2].map(i => b * 3 + i).filter(i => !this.s.relics.includes(i));
+      if (left.length) { const id = pick(left); this.s.relics.push(id); this.restat(); this.snd.relic(); this.chain(20); this.ring(x, y, '#fff6c8', 3); this.vibe([40, 40, 80]); this.hk.relic(id); this.hk.save(); }
+      else { this.money(500 * (b + 1)); this.snd.chest(); }
+    } else if (t === C.MINE) { this.bombs.push({ x, y, t: mine ? .75 : .15, max: .75, r: 2.1, mine: true }); this.snd.low(); this.hk.tip('mine', 'Ranjau aktif! Mundur sebelum meledak.'); }
+    else if (t === C.MAGMA && mine) { if (this.s.lv.drill < 4) { this.hurt(8, 'magma', this.heat()); this.hk.tip('mag', 'Magma membakar lambung. Bor Plasma membuatmu aman.'); } }
+    else if (t === C.HEART) { this.s.won = true; this.money(60000 * (1 + this.s.tier * .5)); this.snd.relic(); this.shake = 1; this.ring(x, y, '#b8ffcf', 6); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.win(); }
+  }
+  private treasure(ore: number, x: number, y: number, mine: boolean) {
+    if (mine && this.load < this.st.cap) this.collect(ore, x, y);
+    else { this.items.push({ x, y, t: ore, vx: rnd(1, -1), vy: rnd(0, -1) }); if (this.items.length > 80) this.items.shift(); if (mine) this.full(); }
+  }
+  private full() { if (this.t - this.shown > 4) { this.shown = this.t; this.hk.toast('Kargo penuh! Kembali ke dermaga atau stasiun.', 'warn'); this.snd.deny(); } }
+  private collect(ore: number, x: number, y: number) {
+    this.s.cargo[ore]++; this.chain(7); this.snd.gem(this.combo); this.event('ore', 1, ore);
+    this.part({ x, y, kind: 'ore', o: ore, life: .55, s: .7 });
+    const o = C.ORES[ore]; this.text(x, y - .3, o.name, o.col);
+    if (this.feverT > 0) { const c = Math.ceil(price(this.s, ore) * .5); this.money(c); this.text(x, y - .8, `+${c}`, '#ffe45c'); }
+    else if (this.combo >= 3) { const c = Math.ceil(price(this.s, ore) * .04 * this.combo); this.money(c); this.text(x, y - .8, `+${c}`, '#ffe45c'); }
+    if (this.load >= this.st.cap) this.full();
+  }
+  private chain(f: number) {
+    this.combo++; this.comboT = 6; if (this.combo === 3) this.hk.tip('combo', 'Combo! Terus temukan harta untuk mengisi bar Fever.');
+    if (this.feverT > 0) return;
+    this.fever += f; if (this.fever >= 100) { this.fever = 100; this.feverT = this.feverLen; this.snd.fever(); this.hk.toast('FEVER! Bor super cepat dan bonus koin.', 'good'); this.ring(this.p.x, this.p.y, '#ffe45c', 4); this.event('fever', 1); this.vibe([30, 30, 30, 30, 60]); }
+  }
+  private heat() { return this.s.lv.hull >= 4 ? .4 : 1; }
+
+  hurt(n: number, cause: string, mul = 1) {
+    const p = this.p; if (p.inv > 0 || this.mode !== 'play') return;
+    if (p.shield > 0) { this.ring(p.x, p.y, '#fff', 1.2); p.inv = .4; return; }
+    // Kerusakan naik lebih landai daripada kekerasan blok
+    const v = n * mul * (1 + this.zone * .45) * (1 + this.s.tier * .3) * (1 - has(this.s, 'armor'));
+    p.hp -= v; p.inv = 1; this.shake = Math.max(this.shake, .45); this.hurtFlash = 1; this.snd.hurt(); this.vibe(60); this.text(p.x, p.y - .6, `-${Math.round(v)}`, '#ff8d84', true);
+    if (p.hp <= 0) this.die(cause);
+  }
+  private die(cause: string) {
+    if (this.mode !== 'play') return;
+    let lost = 0; this.s.cargo = this.s.cargo.map(n => { const keep = Math.floor(n / 2); lost += n - keep; return keep; });
+    this.mode = 'dead'; this.input.reset(); this.snd.drill(false, 0, 0); this.snd.boom(); this.shake = 1; this.vibe([120, 60, 200]); this.chips(this.p.x, this.p.y, '#ffc933', 24, 5);
+    this.p.hp = 0; this.s.p = { x: DOCKX, y: 0, hp: -1, o2: -1 }; this.s.grid = this.w.dump(); this.hk.save(); this.hk.dead(cause, lost);
+  }
+  private life(dt: number) {
+    const p = this.p, st = this.st, lv = this.s.lv;
+    if (p.cy <= 1) p.o2 = Math.min(st.o2, p.o2 + dt * 30);
+    else {
+      let r = 1; if (p.push) r = this.feverT > 0 ? 0 : lv.drill >= 2 ? 1.05 : 1.3; else if (lv.oxy >= 2) r = .7;
+      p.o2 -= dt * r;
+    }
+    if (p.o2 < st.o2 * .25 && p.o2 > 0) { this.hk.tip('low', 'Oksigen menipis! Cari gelembung atau pakai pelampung.'); if ((this.tLow -= dt) <= 0) { this.tLow = p.o2 < st.o2 * .1 ? .7 : 1.6; this.snd.low(); } }
+    if (p.o2 <= 0) {
+      if (lv.oxy >= 4 && p.reserve) { p.reserve = false; p.o2 = st.o2 * .3; this.hk.toast('Paru cadangan aktif!', 'good'); this.snd.bubble(); }
+      else { p.o2 = 0; p.hp -= dt * st.hp * .16; this.hurtFlash = Math.max(this.hurtFlash, .5); if (p.hp <= 0) return this.die('Kehabisan oksigen'); }
+    }
+    const over = p.cy - OFF - st.safe;
+    if (over > 0 && p.shield <= 0) {
+      p.hp -= dt * (2.5 + over * .22); this.shake = Math.max(this.shake, .06);
+      if (this.t - this.shown > 5) { this.shown = this.t; this.hk.toast('Tekanan terlalu kuat! Lambung perlu ditingkatkan.', 'warn'); this.snd.rumble(); }
+      if (p.hp <= 0) this.die('Remuk oleh tekanan');
+    }
+  }
+  get crushed() { return this.p.cy - OFF > this.st.safe; }
+
+  // ---------- Bahaya dunia ----------
+  private near(x: number, y: number, r: number) { return Math.abs(this.p.x - x) < r && Math.abs(this.p.y - y) < r; }
+  private updateFalls(dt: number) {
+    const w = this.w, py = this.p.cy;
+    if ((this.tScan += dt) > .1) {
+      this.tScan = 0;
+      for (let y = Math.max(OFF, py - 12); y < Math.min(H - 1, py + 12); y++) for (let x = 0; x < W; x++)
+        if (w.get(x, y) === C.BOULDER && !w.solid(x, y + 1) && w.get(x, y + 1) !== C.STATION && !this.falls.some(f => f.x === x && Math.abs(f.y - y) < .5)) {
+          this.falls.push({ x, y, wait: .65 }); if (this.near(x, y, 6)) { this.snd.rumble(); this.hk.tip('fall', 'Batu goyah! Jangan berada di bawahnya.'); }
+        }
+    }
+    for (const f of this.falls) {
+      if (f.wait > 0) {
+        if (w.get(f.x, f.y) !== C.BOULDER) { f.done = true; continue; }
+        if ((f.wait -= dt) <= 0) w.set(f.x, f.y, C.EMPTY);
+        continue;
+      }
+      const ny = f.y + dt * 8.5, cell = Math.floor(ny) + 1;
+      if (this.near(f.x, ny, .72) && this.p.y > f.y - .2) { this.hurt(24, 'Tertimpa batu'); this.crumble(f, ny); continue; }
+      const c = this.creatures.find(c => Math.abs(c.x - f.x) < .7 && Math.abs(c.y - ny) < .7);
+      if (c) { this.kill(c); this.text(f.x, ny - .5, 'Gepeng!', '#fff', true); }
+      if (w.solid(f.x, cell) || w.get(f.x, cell) === C.STATION) { w.set(f.x, cell - 1, C.BOULDER); f.done = true; if (this.near(f.x, cell, 8)) { this.snd.crack(true); this.shake = Math.max(this.shake, .15); this.chips(f.x, cell - .6, this.colOf(C.BOULDER, cell), 5); } }
+      else { if (w.get(f.x, cell) === C.BUBBLE) w.set(f.x, cell, C.EMPTY); f.y = ny; }
+    }
+    this.falls = this.falls.filter(f => !f.done);
+  }
+  private crumble(f: Fall, y: number) { f.done = true; this.chips(f.x, y, this.colOf(C.BOULDER, Math.max(OFF, Math.round(y))), 14, 4); this.snd.crack(true); }
+  private updateBombs(dt: number) {
+    for (const b of this.bombs) if ((b.t -= dt) <= 0) {
+      this.snd.boom(); this.shake = Math.max(this.shake, .9); this.vibe(90); this.ring(b.x, b.y, '#fff3c4', b.r + .8);
+      for (let i = 0; i < 26; i++) this.part({ x: b.x, y: b.y, vx: rnd(8, -8), vy: rnd(8, -8), kind: 'fire', s: rnd(.5, .2), col: pick(['#fff3c4', '#ffb347', '#ff5a36']), life: rnd(.6, .25) });
+      const R = Math.ceil(b.r);
+      for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (x * x + y * y <= b.r * b.r) { const cx = b.x + x, cy = b.y + y; if (this.w.get(cx, cy) !== C.RELIC) this.breakTile(cx, cy, false); }
+      for (const c of [...this.creatures]) if (Math.hypot(c.x - b.x, c.y - b.y) < b.r + .5) this.kill(c);
+      if (Math.hypot(this.p.x - b.x, this.p.y - b.y) < b.r) this.hurt(b.mine ? 20 : 16, 'Terkena ledakan');
+    }
+    this.bombs = this.bombs.filter(b => b.t > 0);
+  }
+  private updateItems(dt: number) {
+    const p = this.p, room = this.load < this.st.cap;
+    this.items = this.items.filter(i => {
+      const dx = p.x - i.x, dy = p.y - i.y, d = Math.hypot(dx, dy);
+      if (this.load < this.st.cap && d < .75) { this.collect(i.t, i.x, i.y); return false; }
+      if (room && d < this.st.magnet && this.st.magnet > 1) { i.vx += dx / d * dt * 30; i.vy += dy / d * dt * 30; }
+      else if (!this.w.solid(Math.round(i.x), Math.floor(i.y + 1))) i.vy += dt * 2;
+      else { i.vy = 0; i.y += (Math.round(i.y) - i.y) * dt * 5; }
+      i.vx *= 1 - dt * 3; i.vy *= 1 - dt * 2;
+      const nx = i.x + i.vx * dt; if (!this.w.solid(Math.round(nx), Math.round(i.y))) i.x = nx; else i.vx *= -.4;
+      const ny = i.y + i.vy * dt; if (!this.w.solid(Math.round(i.x), Math.round(ny))) i.y = ny; else i.vy = 0;
+      return true;
+    });
+    if (this.st.magnet > 1) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (Math.hypot(x, y) <= this.st.magnet && this.w.get(p.cx + x, p.cy + y) === C.BUBBLE && p.o2 < this.st.o2 * .9) this.popBubble(p.cx + x, p.cy + y);
+  }
+  /** Fase geyser: 0 tidur, 1 peringatan, 2 menyembur. */
+  ventPhase(x: number, y: number) { const k = (this.t + hash(x, y, 5) * 5.5) % 5.5; return k < 3.2 ? 0 : k < 4.3 ? 1 : 2; }
+  ventReach(x: number, y: number) { let n = 0; while (n < 4 && !this.w.solid(x, y - 1 - n)) n++; return n; }
+  private updateVents() {
+    const p = this.p; if (p.cy < OFF + 2 * C.ZONE - 4) return;
+    for (let y = Math.round(p.y) + 1; y <= Math.round(p.y) + 4; y++) {
+      const x = Math.round(p.x), t = this.w.get(x, y);
+      if (t === C.VENT) { if (this.ventPhase(x, y) === 2 && this.ventReach(x, y) >= y - Math.round(p.y)) this.hurt(17, 'Tersembur geyser', this.heat()); break; }
+      if (C.isSolid(t)) break;
+    }
+  }
+
+  // ---------- Makhluk ----------
+  private spawner(dt: number) {
+    const p = this.p, w = this.w, b = this.zone;
+    this.creatures = this.creatures.filter(c => Math.abs(c.y - p.y) < 16 && Math.hypot(c.x - p.x, c.y - p.y) < 20);
+    if ((this.tSpawn += dt) > 1.4 && p.cy >= OFF + 4) {
+      this.tSpawn = 0;
+      if (this.creatures.length < 4 + b) for (let i = 0; i < 24; i++) {
+        const x = (Math.random() * W) | 0, y = p.cy + Math.round(rnd(13, -11));
+        if (y < OFF + 4 || Math.hypot(x - p.x, y - p.y) < 6.5 || w.get(x, y) !== C.EMPTY || (w.solid(x - 1, y) && w.solid(x + 1, y) && w.solid(x, y - 1) && w.solid(x, y + 1))) continue;
+        const zb = C.biomeAt(y), pool = C.CREATURES.flatMap(d => d.zones.filter(z => z === zb).map(() => d)); if (!pool.length) break;
+        const d = y < OFF + 18 ? C.CREATURES[0] : pick(pool), hp = d.hp * C.GRADE[zb] * (1 + this.s.tier * .3);
+        this.creatures.push({ d, x, y, cx: x, cy: y, ox: x, oy: y, k: 1, moving: false, dir: d.beh === 'drift' ? pick([0, 2]) : pick([1, 3]), hp, max: hp, hit: 0, mad: false, wait: 0, t: rnd(9) }); break;
+      }
+    }
+    if ((this.tBub += dt) > 9 && p.cy > OFF) { // gelembung baru muncul dari retakan
+      this.tBub = 0;
+      for (let i = 0; i < 20; i++) { const x = (Math.random() * W) | 0, y = p.cy + Math.round(rnd(9, -9)); if (y > OFF && w.get(x, y) === C.EMPTY && !w.current(x, y) && Math.hypot(x - p.x, y - p.y) > 4) { w.set(x, y, C.BUBBLE); break; } }
+    }
+  }
+  private kill(c: Creature) {
+    const i = this.creatures.indexOf(c); if (i < 0) return; this.creatures.splice(i, 1);
+    const coin = Math.round(c.d.coin * C.GRADE[C.biomeAt(c.cy)] * (1 + this.s.tier * .5)); this.money(coin);
+    this.text(c.x, c.y - .4, `+${coin}`, '#ffe45c'); this.chips(c.x, c.y, '#ffb3a8', 10, 4); this.snd.coin(); this.event('kill', 1); this.chain(9);
+  }
+  private updateCreatures(dt: number) {
+    const p = this.p, dir = this.input.dir;
+    for (const c of [...this.creatures]) {
+      c.t += dt; c.hit = Math.max(0, c.hit - dt); c.wait -= dt;
+      const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
+      const seen = d < (c.d.beh === 'hunt' ? 7 : 6) && p.cy >= OFF;
+      c.mad = c.d.beh === 'patrol' ? seen && Math.abs(dy) < .6 && this.clearRow(c.cx, p.cx, c.cy) : c.d.beh !== 'drift' && seen;
+      if (!c.moving && c.wait <= 0) this.think(c, dx, dy);
+      if (c.moving) { c.k += dt * c.d.spd * (c.mad ? 1.45 : 1); if (c.k >= 1) { c.k = 1; c.moving = false; } }
+      c.x = c.ox + (c.cx - c.ox) * c.k; c.y = c.oy + (c.cy - c.oy) * c.k;
+      // Bor adalah senjata: makhluk di depan mata bor terluka
+      const front = dir >= 0 && dir === p.dir && (dx * -DX[dir] + dy * -DY[dir]) > .15 && Math.abs(dx * DY[dir]) + Math.abs(dy * DX[dir]) < .6;
+      if (front && d < 1.25) {
+        c.hp -= dt * this.st.power * 2.4 * (1 + has(this.s, 'attack')) * (this.feverT > 0 ? 2.5 : 1); c.hit = .12; p.drilling = 1; p.push = true; this.sparks((c.x + p.x) / 2, (c.y + p.y) / 2, dir, 1);
+        if (c.hp <= 0) { this.kill(c); continue; }
+        if (Math.random() < dt * 5) this.bounce(c, dir);
+      } else if (d < .7) {
+        if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
+        this.hurt(c.d.dmg, `Diserang ${c.d.name}`); if (this.mode !== 'play') return;
+        this.hk.tip('mob', 'Hadapkan bor ke makhluk untuk melawannya!');
+        this.bounce(c, dx > 0 ? 3 : 1); if (c.hp <= 0) this.kill(c);
+      }
+    }
+  }
+  private clearRow(a: number, b: number, y: number) { for (let x = Math.min(a, b); x <= Math.max(a, b); x++) if (this.w.solid(x, y)) return false; return true; }
+  private bounce(c: Creature, d: number) { const x = Math.round(c.x) + DX[d], y = Math.round(c.y) + DY[d]; if (!this.w.solid(x, y) && y >= OFF) { c.ox = c.x; c.oy = c.y; c.cx = x; c.cy = y; c.k = 0; c.moving = true; } c.dir = d; c.wait = .7; }
+  private think(c: Creature, dx: number, dy: number) {
+    const w = this.w, open = (d: number) => { const y = c.cy + DY[d]; return y >= OFF && !w.solid(c.cx + DX[d], y) && w.get(c.cx + DX[d], y) !== C.STATION; };
+    let d = c.dir;
+    if (c.d.beh === 'drift') { if (!open(d)) d = open(OPP[d]) ? OPP[d] : pick([0, 1, 2, 3]); else if (Math.random() < .12) d = pick([0, 1, 2, 3]); }
+    else if (c.d.beh === 'patrol') { if (c.mad) d = dx > 0 ? 1 : 3; if (!open(d)) d = open(OPP[d]) ? OPP[d] : pick([0, 2]); else if (d === 0 || d === 2) d = pick([1, 3]); }
+    else if (c.mad) {
+      const pref = Math.abs(dx) > Math.abs(dy) ? [dx > 0 ? 1 : 3, dy > 0 ? 2 : 0] : [dy > 0 ? 2 : 0, dx > 0 ? 1 : 3];
+      const can = pref.find(open);
+      if (can !== undefined) d = can;
+      else if (c.d.beh === 'worm') { // menggali sendiri menembus tanah lunak
+        const x = c.cx + DX[pref[0]], y = c.cy + DY[pref[0]], t = w.get(x, y);
+        if (t === C.SOFT || t === C.MED) { w.set(x, y, C.EMPTY); this.chips(x, y, '#ff8a2e', 6); d = pref[0]; c.wait = .35; c.dir = d; return; }
+      }
+    }
+    if (!open(d)) { const o = [0, 1, 2, 3].filter(open); if (!o.length) { c.wait = .5; return; } d = o.length > 1 ? pick(o.filter(v => v !== OPP[c.dir])) ?? o[0] : o[0]; }
+    c.dir = d; c.ox = c.cx; c.oy = c.cy; c.cx += DX[d]; c.cy += DY[d]; c.k = 0; c.moving = true;
+  }
+
+  private updateFx(dt: number) {
+    for (const q of this.parts) {
+      q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt;
+      if (q.kind === 'chip') { q.vy += dt * 7; q.vx *= 1 - dt * 2.5; } else if (q.kind === 'bub') { q.vy -= dt * 2; q.x += Math.sin(this.t * 6 + q.s * 90) * dt * .4; } else if (q.kind === 'fire') { q.vx *= 1 - dt * 4; q.vy *= 1 - dt * 4; }
+      else if (q.kind === 'ore') { const k = 1 - q.life / q.max; q.x += (this.p.x - q.x) * k * .35; q.y += (this.p.y - q.y) * k * .35; }
+    }
+    this.parts = this.parts.filter(q => q.life > 0);
+    for (const t of this.texts) { t.t -= dt; t.y -= dt * .9; } this.texts = this.texts.filter(t => t.t > 0);
+  }
+}
