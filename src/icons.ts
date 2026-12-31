@@ -34,6 +34,13 @@ export const sunIcon = (night: boolean) => make('sun' + night, c => {
   if (night) { c.fillStyle = '#dbe8ff'; c.beginPath(); c.arc(0, 0, .36, .6, 5); c.arc(.16, -.1, .3, 4.6, 1, true); c.fill(); c.beginPath(); c.arc(.28, -.22, .05, 0, 7); c.fill(); }
   else { c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(0, .06, .26, 0, 7); c.fill(); c.fillStyle = '#4fd3d6'; c.fillRect(-.45, .16, .9, .24); c.fillStyle = '#d9ffff'; c.fillRect(-.3, .22, .35, .05); }
 }, 72);
+export const shipIcon = () => make('ship', c => {
+  c.lineCap = c.lineJoin = 'round'; const f = (k: string, ...p: number[]) => { c.fillStyle = k; c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fill(); };
+  f('#0e3a47', -.49, .08, .49, .08, .38, .36, -.4, .36); f('#e4563f', -.44, .12, .44, .12, .38, .23, -.39, .23); f('#fff3dc', -.38, .25, .37, .25, .35, .31, -.37, .31);
+  f('#0e3a47', -.36, .08, -.33, -.2, .02, -.2, .05, .08); f('#fff3dc', -.31, .08, -.29, -.13, -.02, -.13, .0, .08); c.fillStyle = '#ffc933'; for (const x of [-.21, -.09]) { c.beginPath(); c.arc(x, -.02, .045, 0, 7); c.fill(); }
+  f('#0e3a47', -.25, -.2, -.24, -.38, -.09, -.38, -.08, -.2); f('#ffc933', -.21, -.2, -.2, -.31, -.13, -.31, -.12, -.2);
+  for (const [w, k] of [[.17, '#0e3a47'], [.085, '#17a57c']] as [number, string][]) { c.strokeStyle = k; c.lineWidth = w; c.beginPath(); c.moveTo(.25, .0); c.lineTo(.25, -.36); c.moveTo(.12, -.23); c.lineTo(.25, -.37); c.lineTo(.38, -.23); c.stroke(); }
+}, 144);
 export const mobIcon = () => make('mob', c => S.creature(c, 'fish', 0, true, '#fff'));
 export const feverIcon = () => make('fev', c => { c.fillStyle = '#ff9238'; c.beginPath(); c.moveTo(.08, -.45); c.lineTo(-.27, .08); c.lineTo(-.02, .08); c.lineTo(-.1, .45); c.lineTo(.28, -.1); c.lineTo(.03, -.1); c.closePath(); c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = .05; c.stroke(); });
 export const depthIcon = () => make('dep', c => { c.strokeStyle = '#ff5a4e'; c.lineWidth = .13; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(0, -.36); c.lineTo(0, .32); c.moveTo(-.24, .08); c.lineTo(0, .34); c.lineTo(.24, .08); c.stroke(); });

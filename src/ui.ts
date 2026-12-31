@@ -23,10 +23,11 @@ export class UI {
     // Alat hanya aktif bila diketuk lalu dilepas di tombol yang sama. Pakai pointerup (bukan click) supaya jari kedua tetap terbaca saat jari lain mengemudi.
     const gads = $('gads'); let held: { b: HTMLElement; id: number; x: number; y: number } | null = null;
     const drop = () => { held?.b.classList.remove('hold'); held = null; };
-    gads.addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-g]'); if (!b || held) return; e.preventDefault(); held = { b, id: e.pointerId, x: e.clientX, y: e.clientY }; b.classList.add('hold'); });
+    for (const box of [gads, $('home')]) box.addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-g]'); if (!b || held) return; e.preventDefault(); held = { b, id: e.pointerId, x: e.clientX, y: e.clientY }; b.classList.add('hold'); });
     addEventListener('pointermove', e => { if (held?.id === e.pointerId && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 14) drop(); });
-    addEventListener('pointerup', e => { if (held?.id !== e.pointerId) return; const k = held.b.dataset.g as C.GadKey; drop(); this.g.use(k); });
+    addEventListener('pointerup', e => { if (held?.id !== e.pointerId) return; const k = held.b.dataset.g!; drop(); if (k === 'home') this.g.goHome(); else this.g.use(k as C.GadKey); });
     addEventListener('pointercancel', e => { if (held?.id === e.pointerId) drop(); });
+    $<HTMLImageElement>('home-i').src = I.shipIcon();
     $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" title="${i + 1}"><img src="${I.gadIcon(g.key)}" alt=""><b></b></button>`).join('');
   }
   bind(g: Game) { this.g = g; this.applySet(); }
@@ -51,6 +52,7 @@ export class UI {
     this.bar('fev', g.fever / 100); this.cls('fevw', 'on', g.fever > 1 || g.combo > 1); this.cls('fevw', 'max', g.feverT > 0); this.put('combo', g.feverT > 0 ? 'FEVER!' : g.combo > 1 ? T('Combo {0}×', g.combo) : 'Fever');
     const se = g.season, ni = g.night, sk = `${se}${ni}${lang()}`; if (this.last.sky !== sk) { this.last.sky = sk; $<HTMLImageElement>('sky-s').src = I.seasonIcon(se); $<HTMLImageElement>('sky-n').src = I.sunIcon(!ni); $('sky').setAttribute('aria-label', this.skyName()); $('sky').classList.toggle('night', ni); }
     { const k = g.s.clock % C.DAY / C.DAY; this.bar('sky-k', ni ? (k - C.NIGHT0) / (C.NIGHT1 - C.NIGHT0) : (k >= C.NIGHT1 ? k - C.NIGHT1 : k + 1 - C.NIGHT1) / (C.NIGHT0 + 1 - C.NIGHT1)); }
+    this.cls('home', 'go', !!g.goal?.home);
     for (const d of C.GADGETS) { const b = $(`gad-${d.key}`).lastElementChild as HTMLElement, n = String(g.s.gad[d.key]); if (b.textContent !== n) { b.textContent = n; b.parentElement!.classList.toggle('off', n === '0'); } }
   }
   toast(m: string, kind = 'info') { const t = $('toast'); t.textContent = m; t.dataset.k = kind; this.cls('toast', 'on', true); this.toastT = 2.8; }
@@ -142,6 +144,7 @@ export class UI {
   private translate() {
     document.documentElement.lang = lang(); $('t-lang').innerHTML = this.langs();
     for (const e of document.querySelectorAll<HTMLElement>('[data-t]')) e.textContent = T(e.dataset.t!);
+    $('home').setAttribute('aria-label', T('Return to ship'));
     for (const g of C.GADGETS) $(`gad-${g.key}`).setAttribute('aria-label', T(g.name));
     for (const e of document.querySelectorAll<HTMLElement>('[data-l], #game, #pad, button[aria-label][data-a]')) { e.dataset.l ??= e.getAttribute('aria-label')!; e.setAttribute('aria-label', T(e.dataset.l)); }
   }

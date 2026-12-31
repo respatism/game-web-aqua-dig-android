@@ -88,7 +88,7 @@ export class Game {
   get grade() { return C.GRADE[this.zone] * (1 + this.s.tier * .3); }
 
   // ---------- Autopilot (mode tap) ----------
-  goal: { x: number; y: number; c?: Creature } | null = null; path: number[] = []; waiting = false;
+  goal: { x: number; y: number; c?: Creature; home?: boolean } | null = null; path: number[] = []; waiting = false;
   private want = -1; private halted = false; private calm = new Set<Creature>(); private warned = { air: false, full: false, deep: false };
 
   /** Menuju titik dunia. Tap baru berarti pemain sudah melihat bahaya di sekitar, jadi makhluk yang sudah dekat tidak menghentikan kapal lagi. */
@@ -107,6 +107,12 @@ export class Game {
       if (fresh) this.text(x, y, t === C.HARD && this.s.lv.drill < req ? T('Needs {0} drill', T(C.UPGRADES[0].tiers[req])) : T('No way through'), '#ffd3cc');
       this.goal = k === undefined ? null : { x: k % W, y: (k / W) | 0 };
     }
+  }
+  /** Tombol kapal induk: pulang lewat jalur tercepat. Tidak berhenti karena musuh, sebab diam di tengah jalan justru membuang udara. */
+  goHome() {
+    if (this.mode !== 'play') return;
+    if (this.goal?.home) { this.goal = null; this.path = []; this.halted = true; return; }
+    this.goal = { x: DOCKX, y: 0, home: true }; this.halted = true; this.replan(); this.snd.click();
   }
   private replan() { const g = this.goal!, r = plan(this.p.cx, this.p.cy, g.x, g.y, this.enterCost); this.path = r.path; return r.found; }
   /** Perkiraan detik untuk masuk ke satu petak, ditambah hukuman untuk yang berbahaya. */
@@ -129,7 +135,7 @@ export class Game {
     const up = g.y < p.cy, low = p.o2 < st.o2 * .25, full = this.load >= st.cap, deep = p.cy - OFF >= st.safe;
     const news = { air: low && !q.air && !up, full: full && !q.full && !up, deep: deep && !q.deep && !up }; if (!low) q.air = false; if (!full) q.full = false; if (!deep) q.deep = false;
     const foe = this.creatures.find(c => c !== g.c && !this.calm.has(c) && Math.hypot(c.x - p.x, c.y - p.y) < (c.d === C.BOSS ? 5.5 : 3.4) && this.clearLine(c.x, c.y));
-    if (foe) { this.calm.add(foe); this.halt(T('Enemy!')); this.hk.tip('auto', T('Autopilot stopped. Tap again to push on, or tap the creature to attack.')); }
+    if (foe && !g.home) { this.calm.add(foe); this.halt(T('Enemy!')); this.hk.tip('auto', T('Autopilot stopped. Tap again to push on, or tap the creature to attack.')); }
     else if (news.air) { q.air = true; this.halt(T('Low air!')); } else if (news.deep) { q.deep = true; this.halt(T('Too deep!')); } else if (news.full) { q.full = true; this.halt(T('Cargo full!')); }
   }
   /** Bahaya sesaat di petak berikutnya: tunggu sampai lewat. */
@@ -600,7 +606,7 @@ export class Game {
         if (this.s.lv.hull >= 2 && p.inv <= 0) { c.hp -= this.st.power * .6; c.hit = .2; }
         if (c.d.key === 'squid' && p.inv <= 0 && p.shield <= 0) { this.ink = 5; this.hk.tip('ink', T('Ink! Your lamp is smothered for a few seconds.')); }
         this.hurt(c.d.dmg * (c.alpha ? 1.3 : 1), T('Attacked by: {0}', T(c.d.name))); if (this.mode !== 'play') return;
-        if (c !== this.goal?.c && !this.calm.has(c)) { this.calm.add(c); this.halt(T('Enemy!')); }
+        if (!this.goal?.home && c !== this.goal?.c && !this.calm.has(c)) { this.calm.add(c); this.halt(T('Enemy!')); }
         this.hk.tip('mob', T('Point your drill at creatures to fight back!'));
         this.bounce(c, dx > 0 ? 3 : 1); if (c.hp <= 0) this.kill(c);
       }

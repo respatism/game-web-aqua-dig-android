@@ -332,6 +332,7 @@ const ID: Record<string, string> = {
   "Daytime": "Siang",
   "Sleep till dawn": "Tidur sampai pagi",
   "Wait for night": "Tunggu malam",
+  "Return to ship": "Pulang ke kapal induk",
 };
 let cur: Lang = 'en';
 export const lang = () => cur;
