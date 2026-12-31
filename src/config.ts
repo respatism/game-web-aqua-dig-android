@@ -111,6 +111,10 @@ export const T_SPEED = [4, 4.5, 5, 5.6, 6.2, 7];
 export const PACE = [.8, 1, 1.35];
 /** Bonus mesin, kapal, dan modul saling mengali; di atas 6 petak/detik hasilnya diredam agar kapal tetap mudah diarahkan. */
 export const calmSpeed = (v: number) => v > 6 ? 6 + (v - 6) * .4 : v;
+/** Kabut air: di perairan dangkal warnanya biru toska terang, baru makin ke bawah menjadi gelap.
+ *  Seberapa banyak cahaya matahari yang hilang di `d` petak di bawah dasar pantai (0 jernih, 1 gelap total): memudar pelan sampai dasar palung. */
+const SUN = [[-6, 0], [0, .2], [12, .32], [30, .43], [60, .54], [90, .64], [120, .73], [180, .84], [240, .92], [300, .955]];
+export const gloom = (d: number) => { if (d <= -6) return 0; for (let i = 1; i < SUN.length; i++) if (d < SUN[i][0]) { const [a, u] = SUN[i - 1], [b, v] = SUN[i]; return u + (v - u) * (d - a) / (b - a); } return .955; };
 export const T_LIGHT = [2.7, 3.4, 4.2, 5, 6, 7.5];
 
 export type GadKey = 'bomb' | 'buoy' | 'sonar' | 'shield' | 'can';

@@ -23,7 +23,7 @@ export interface Receipt { rows: { ore: number; n: number; sum: number }[]; tota
 export interface Hooks {
   toast(msg: string, kind?: 'info' | 'warn' | 'good'): void;
   tip(id: string, msg: string): void;
-  dock(r: Receipt): void; station(b: number, r: Receipt, first: boolean): void;
+  dock(r: Receipt, up: boolean): void; station(b: number, r: Receipt, first: boolean): void;
   relic(id: number): void; dead(cause: string, lost: number): void; win(): void; biome(b: number): void; sky(title: string, hint: string, col: string): void; save(): void;
 }
 
@@ -58,7 +58,7 @@ export class Game {
   t = 0;
   p = { x: DOCKX, y: 0, cx: DOCKX, cy: 0, ox: DOCKX, oy: 0, k: 1, moving: false, dir: 1, flip: 1, hp: 1, o2: 1, shield: 0, inv: 0, drilling: 0, load: 0, reserve: true, sonar: 0, push: false, cd: 0, cdMax: 1, uses: 0, shell: 0, slip: 0, flare: 0, dash: 0, phoenix: true };
   creatures: Creature[] = []; falls: Fall[] = []; bombs: Bomb[] = []; items: Item[] = []; parts: Part[] = []; texts: Txt[] = [];
-  combo = 0; comboT = 0; fever = 0; feverT = 0; shake = 0; hurtFlash = 0; riseT = 0;
+  combo = 0; comboT = 0; fever = 0; feverT = 0; shake = 0; hurtFlash = 0; riseT = 0; private riseY = 0; private riseLen = 1;
   /** Efek singkat untuk renderer: tentakel Octo dan petir modul. */
   arms: { x: number; y: number; t: number }[] = []; bolts: { x: number; y: number; tx: number; ty: number; t: number }[] = [];
   private tHurt = 0; private tGoal = 0; private dug = 0; private echoing = false; private dashDir = 0;
@@ -332,12 +332,14 @@ export class Game {
     this.money(total); return { rows, total, rate };
   }
   refill() { this.restat(); this.p.hp = this.st.hp; this.p.o2 = this.st.o2; this.p.reserve = true; this.reload(); }
-  dock() {
+  /** `up`: baru saja muncul dari dalam air, jadi beri waktu melihat permukaan sebelum panel dibuka. */
+  dock(up = false) {
     this.clear(); this.place(DOCKX, 0); this.p.flip = 1; this.p.dir = 1; this.refill(); this.lastBiome = -1;
-    const r = this.sell(); this.mode = 'panel'; this.input.reset(); this.sync(); this.hk.dock(r);
+    const r = this.sell(); this.mode = 'panel'; this.input.reset(); this.sync(); if (up) this.splash(); this.hk.dock(r, up);
   }
+  private splash() { this.snd.splash(); for (let i = 0; i < 26; i++) this.part({ x: this.p.x + rnd(.6, -.6), y: this.p.y + .1, vx: rnd(3, -3), vy: rnd(-1.5, -5), kind: 'bub', s: rnd(.17, .05), life: rnd(1, .5) }); this.ring(this.p.x, this.p.y, '#eafffb', 2.2); }
   leave() { // dari dermaga kembali ke laut
-    if (this.p.cy === 0) { this.place(DOCKX, 1); this.s.dives++; this.p.dir = 2; }
+    if (this.p.cy === 0) { this.place(DOCKX, 1); this.s.dives++; this.p.dir = 2; this.splash(); }
     this.refill(); this.mode = 'play'; this.sync(); this.hk.save();
   }
   travel(b: number) { this.clear(); this.place(DOCKX, OFF + b * C.ZONE); this.refill(); this.lastBiome = b - 1; this.mode = 'play'; this.s.dives++; this.sync(); this.hk.save(); }
@@ -370,7 +372,7 @@ export class Game {
     if (key === 'buoy' && p.cy < 2) return;
     s.gad[key]--;
     if (key === 'bomb') { this.bombs.push({ x: Math.round(p.x), y: Math.round(p.y), t: 1.4, max: 1.4, r: 2.6, mine: false }); this.snd.click(); this.hk.tip('bomb', T('Charge set. Get clear!')); }
-    if (key === 'buoy') { this.mode = 'rise'; this.riseT = 0; this.input.reset(); this.snd.drill(false, 0, 0); this.snd.rise(); }
+    if (key === 'buoy') { this.mode = 'rise'; this.riseT = 0; this.riseY = this.p.y; this.riseLen = Math.min(3.8, 1.6 + this.p.y * .009); this.input.reset(); this.snd.drill(false, 0, 0); this.snd.rise(this.riseLen); }
     if (key === 'sonar') { p.sonar = 12; this.snd.sonar(); this.ring(p.x, p.y, '#8ff4ff', 9); }
     if (key === 'shield') { p.shield = 8; this.snd.shield(); this.ring(p.x, p.y, '#fff', 2); }
     if (key === 'can') { p.o2 = Math.min(this.st.o2, p.o2 + this.st.o2 * .6); this.snd.bubble(); this.text(p.x, p.y - .6, '+O₂', '#8ff4ff', true); }
@@ -406,8 +408,9 @@ export class Game {
 
   private updateRise(dt: number) {
     const p = this.p; this.riseT += dt; p.dir = 0;
-    p.y -= dt * (6 + this.riseT * 90); for (let i = 0; i < 3; i++) this.part({ x: p.x + rnd(.4, -.4), y: p.y + .6, vy: 2, kind: 'bub', s: rnd(.2, .06), life: .9 });
-    if (p.y <= .2) { p.y = 0; this.dock(); }
+    // Melaju lalu mengerem, supaya terasa melewati tiap lapisan air sampai muncul ke permukaan
+    const u = Math.min(1, this.riseT / this.riseLen); p.y = this.riseY * (1 - u * u * (3 - 2 * u)); p.cy = Math.round(p.y); for (let i = 0; i < 3; i++) this.part({ x: p.x + rnd(.4, -.4), y: p.y + .6, vy: 2, kind: 'bub', s: rnd(.2, .06), life: .9 });
+    if (u >= 1) { p.y = 0; this.dock(true); }
   }
 
   private move(dt: number) {
@@ -459,7 +462,7 @@ export class Game {
 
   private arrive() {
     const p = this.p, s = this.s, w = this.w; this.input.arrived(); this.stale = true;
-    if (p.cy === 0 && Math.abs(p.cx - DOCKX) <= 2) return this.dock();
+    if (p.cy === 0 && Math.abs(p.cx - DOCKX) <= 2) return this.dock(true);
     const t = w.get(p.cx, p.cy);
     if (t === C.BUBBLE) this.popBubble(p.cx, p.cy);
     if (t === C.STATION) {

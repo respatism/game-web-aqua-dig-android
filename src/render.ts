@@ -32,8 +32,8 @@ export class Renderer {
   draw(dt: number) {
     const { g, c, ts, vw, vh } = this, p = g.p, t = g.t, w = g.w, portrait = vh > vw;
     // Kamera
-    const ax = portrait ? .5 : .5, ay = g.mode === 'title' || p.y < 2 ? (portrait ? .5 : .56) : portrait ? (vh / this.dpr < 700 ? .46 : .4) : .54;
-    const look = g.mode === 'play' && !g.input.aiming ? .8 : 0, tx = p.x + .5 + C.DX[p.dir] * look, ty = p.y + .5 + C.DY[p.dir] * look, k = this.first ? 1 : 1 - Math.exp(-dt * (g.mode === 'rise' ? 14 : 7)); this.first = false;
+    const up = g.mode === 'title' ? 1 : Math.max(0, 1 - p.y / 10), low = portrait ? (vh / this.dpr < 700 ? .46 : .4) : .54, ax = .5, ay = low + ((portrait ? .5 : .56) - low) * up; // permukaan masuk layar perlahan
+    const look = g.mode === 'play' && !g.input.aiming ? .8 : 0, tx = p.x + .5 + C.DX[p.dir] * look, ty = p.y + .5 + C.DY[p.dir] * look, k = this.first ? 1 : 1 - Math.exp(-dt * (g.mode === 'rise' ? 30 : 7)); this.first = false;
     this.camX += (tx - this.camX) * k; this.camY += (ty - ay * vh / ts - this.camY) * k;
     const half = vw / ts / 2; let cx = W <= half * 2 ? W / 2 : Math.max(half - .5, Math.min(W - half + .5, this.camX)); this.camX = W <= half * 2 ? this.camX : cx;
     const sh = g.shake * ts * .22, ox = Math.round(ax * vw - cx * ts + (Math.random() - .5) * sh), oy = Math.round(-this.camY * ts + (Math.random() - .5) * sh);
@@ -50,7 +50,7 @@ export class Renderer {
     const night = C.nightness(g.s.clock), lamp = g.st.light * (g.feverT > 0 ? 1.25 : 1) * (1 - night * .15) * (g.ink > 0 ? .5 : 1);
     for (let y = Math.max(y0, 2); y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const v = at(x, y); if (y < 0) continue;
-      const b = C.biomeAt(y), px = X(x), py = Y(y);
+      const b = v === C.HARD || v === C.BEDROCK ? C.biomeAt(y) : C.biomeAt(Math.max(OFF, Math.min(H - 1, y + Math.round((hash(x, y, 77) - .5) * 9)))), px = X(x), py = Y(y); // batas area berbaur
       if (v === C.EMPTY || v === C.BUBBLE || v === C.STATION) { if (y >= OFF) this.decor(x, y, b, px, py); if (v === C.BUBBLE) { c.save(); c.translate(px + ts * .5 + Math.sin(t * 2 + x) * ts * .05, py + ts * (.5 + Math.sin(t * 1.7 + y) * .06)); S.bubble(c, ts * .3); c.restore(); lights.push(x + .5, y + .5, 1.1, .5); } if (v === C.STATION) lights.push(x + .5, y + .3, 3.4, 1); continue; }
       const m = (op(x, y - 1) ? 1 : 0) | (op(x + 1, y) ? 2 : 0) | (op(x, y + 1) ? 4 : 0) | (op(x - 1, y) ? 8 : 0), vr = (hash(x, y) * 7) | 0;
       if (v === C.BEDROCK) { c.drawImage(S.tile(ts, b, C.HARD, vr, m), px, py); c.fillStyle = 'rgba(0,8,14,.55)'; c.fillRect(px, py, ts, ts); continue; }
@@ -90,6 +90,7 @@ export class Renderer {
     this.parts(X, Y);
     this.motes(X, Y);
     this.darkness(X, Y, lights, lamp, night);
+    this.sunbeams(X, Y, night);
     this.overlay(X, Y, x0, x1, y0, y1, lamp);
   }
 
@@ -100,7 +101,9 @@ export class Renderer {
   }
   private decor(x: number, y: number, b: number, px: number, py: number) {
     const w = this.g.w; if (!w.nat[y * W + x] || !w.solid(x, y + 1) || w.get(x, y + 1) === C.VENT) return;
-    const h = hash(x, y, 9); if (h > .5) return; const { c, ts } = this, t = this.g.t, bx = px + ts * .5, by = py + ts * 1.04; c.lineCap = 'round';
+    const h = hash(x, y, 9), { c, ts } = this, t = this.g.t, bx = px + ts * .5, by = py + ts * 1.04;
+    if (h > .8) { c.fillStyle = 'rgba(225,250,255,.4)'; for (let i = 0; i < 4; i++) { const q = (t * .3 + i / 4 + h * 9) % 1; c.beginPath(); c.arc(bx + Math.sin(q * 9 + x) * ts * .1, by - q * ts * 1.7, ts * .045 * (1 - q * .5), 0, TAU); c.fill(); } } // gelembung kecil dari dasar
+    if (h > .5) return; c.lineCap = 'round';
     if (b === 0 || b === 4) this.weed(bx, by, ts * (.5 + h), b === 0 ? ['#2fa86a', '#e0547e'][h > .25 ? 1 : 0] : '#55d6a8', x);
     else if (b === 2) { for (let i = 0; i < 3; i++) { const q = (i - 1) * ts * .2; c.fillStyle = i === 1 ? '#8ff4ff' : '#c98bff'; c.beginPath(); c.moveTo(bx + q - ts * .09, by); c.lineTo(bx + q * 1.5, by - ts * (.35 + h * .6 - Math.abs(i - 1) * .15)); c.lineTo(bx + q + ts * .09, by); c.fill(); } }
     else if (b === 1) { c.strokeStyle = '#3e2a1a'; c.lineWidth = ts * .1; c.beginPath(); c.arc(bx, by, ts * (.3 + h * .3), Math.PI, Math.PI * 1.55); c.stroke(); }
@@ -114,11 +117,39 @@ export class Renderer {
     lights.push(x + .5, y - n / 2, n * .8 + .6, .8);
   }
 
+  /** Warna air pada kedalaman `d` petak, berbaur mulus dari pantai sampai dasar palung. */
+  private hue(d: number, k: 'back' | 'dark', night = 0) {
+    const st: [number, string][] = [[-6, k === 'back' ? '#4fd3d6' : '#2cbccb'], [0, k === 'back' ? '#2aa3b4' : '#14a0b4'], ...C.BIOMES.map((b, i) => [i * C.ZONE + C.ZONE / 2, k === 'dark' && !i ? '#0a6a80' : b[k]] as [number, string])];
+    const i = Math.max(1, st.findIndex(q => q[0] > d)), hi = d >= st[st.length - 1][0] ? st.length - 1 : i, [a, u] = st[hi - 1], [b, v] = st[hi], q = Math.max(0, Math.min(1, (d - a) / (b - a)));
+    return [1, 3, 5].map(j => { const m = parseInt(u.slice(j, j + 2), 16), n = parseInt(v.slice(j, j + 2), 16); const h = m + (n - m) * q; return Math.round(h + ([5, 16, 48][(j - 1) / 2] - h) * night * .8 * Math.max(0, 1 - d / 150)); }).join();
+  }
+  private beam = document.createElement('canvas'); private bc = this.beam.getContext('2d')!; // berkas lembut cukup digambar 1/8 ukuran
+  /** Berkas matahari (bulan di malam hari) menembus air: makin dekat permukaan makin kuat, jadi arah naik selalu terasa. */
+  private sunbeams(X: (n: number) => number, Y: (n: number) => number, night: number) {
+    const { c, ts, vw, vh, g } = this, t = g.t, s = (sy: number) => Math.max(0, 1 - Math.max(0, (sy - Y(OFF)) / ts) / 62), y0 = Math.max(0, Y(OFF - 1)), top = s(y0); if (top <= 0 || y0 >= vh) return;
+    const mid = (vh / 2 - Y(0)) * .3, P = vw + ts * 9, col = night > .5 ? '170,200,255' : '215,255,240', f = 1 - night * .55, k = 1 / 8, l = this.beam, x2 = this.bc;
+    if (l.width !== Math.ceil(vw * k) || l.height !== Math.ceil(vh * k)) { l.width = Math.ceil(vw * k); l.height = Math.ceil(vh * k); }
+    x2.setTransform(1, 0, 0, 1, 0, 0); x2.clearRect(0, 0, l.width, l.height); x2.setTransform(k, 0, 0, k, 0, 0); const gr = x2.createLinearGradient(0, y0, 0, vh); for (let i = 0; i <= 3; i++) { const v = s(y0 + (vh - y0) * i / 3); gr.addColorStop(i / 3, `rgba(${col},${.21 * f * v * v})`); }
+    x2.fillStyle = gr;
+    for (let i = 0; i < 6; i++) { const x = ((((i + hash(i, 6) * .7) * P / 6 + X(0) + mid + Math.sin(t * .22 + i * 2) * ts) % P) + P) % P - ts * 4.5, w = ts * (.7 + hash(i, 7) * 1.5), q = vh / 2; x2.globalAlpha = .55 + .45 * Math.sin(t * .6 + i * 1.9); x2.beginPath(); x2.moveTo(x - (q - y0) * .3 - w * .4, y0); x2.lineTo(x - (q - y0) * .3 + w * .4, y0); x2.lineTo(x + q * .3 + w, vh); x2.lineTo(x + q * .3 - w, vh); x2.fill(); }
+    x2.globalAlpha = 1; const sy = Math.floor(y0 * k); if (l.height <= sy) return; c.globalCompositeOperation = 'lighter'; c.drawImage(l, 0, sy, l.width, l.height - sy, 0, sy / k, l.width / k, (l.height - sy) / k); c.globalCompositeOperation = 'source-over';
+  }
+  /** Garis tiap 50 m dan pengukur tipis di tepi kanan: posisi kapal antara permukaan dan dasar palung. */
+  private gauge(Y: (n: number) => number) {
+    const { c, vw, vh, dpr, ts, g } = this, p = g.p, port = vh > vw; if (g.mode !== 'play' && g.mode !== 'rise') return;
+    const lab = (s: string, x: number, y: number, al: CanvasTextAlign) => { c.font = `800 ${12 * dpr}px "Nunito Variable", sans-serif`; c.textAlign = al; c.lineJoin = 'round'; c.lineWidth = 3 * dpr; c.strokeStyle = 'rgba(6,34,43,.8)'; c.fillStyle = '#dff6f2'; c.strokeText(s, x, y); c.fillText(s, x, y); };
+    const min = (port ? 225 : 150) * dpr, y1 = vh * (port ? (g.input.mode === 'dpad' ? .6 : .8) : .92), y0 = port ? vh * .36 : vh * .46, x = vw - 11 * dpr, at = (d: number) => y0 + (y1 - y0) * Math.max(0, Math.min(1, d / (C.ZONES * C.ZONE)));
+    for (let d = 0; d < C.ZONES * C.ZONE; d += 25) { const sy = Y(OFF + d); if (sy < min || sy > vh) continue; c.globalAlpha = .75; c.strokeStyle = 'rgba(223,246,242,.4)'; c.lineWidth = 1.5 * dpr; c.setLineDash([ts * .22, ts * .3]); c.beginPath(); c.moveTo(52 * dpr, sy); c.lineTo(vw - 26 * dpr, sy); c.stroke(); c.setLineDash([]); lab(`${d * C.M} m`, 8 * dpr, sy + 4 * dpr, 'left'); }
+    c.globalAlpha = .85; c.lineCap = 'round'; c.strokeStyle = 'rgba(6,34,43,.8)'; c.lineWidth = 9 * dpr; c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y1); c.stroke(); c.lineCap = 'butt'; c.lineWidth = 5 * dpr;
+    for (let b = 0; b < C.ZONES; b++) { c.strokeStyle = C.BIOMES[b].accent; c.globalAlpha = p.y >= OFF + b * C.ZONE - 6 && p.y < OFF + (b + 1) * C.ZONE ? 1 : .4; c.beginPath(); c.moveTo(x, at(b * C.ZONE) + dpr); c.lineTo(x, at((b + 1) * C.ZONE) - dpr); c.stroke(); }
+    c.globalAlpha = 1; c.fillStyle = '#ffd23f'; if (g.s.best > 0) c.fillRect(x - 5 * dpr, at(g.s.best / C.M) - dpr, 10 * dpr, 2 * dpr); // rekor terdalam
+    const py = at(p.y - OFF); c.fillStyle = '#fff'; c.strokeStyle = '#06222b'; c.lineWidth = 2 * dpr; c.beginPath(); c.moveTo(x - 5 * dpr, py); c.lineTo(x - 14 * dpr, py - 6 * dpr); c.lineTo(x - 14 * dpr, py + 6 * dpr); c.closePath(); c.stroke(); c.fill();
+  }
   private backdrop(X: (n: number) => number, Y: (n: number) => number, y0: number, y1: number) {
     const { c, vw, vh, ts } = this, t = this.g.t;
     // Dinding belakang bergradasi antar bioma
     const gr = c.createLinearGradient(0, 0, 0, vh), depth = (sy: number) => (sy - Y(0)) / ts;
-    for (let i = 0; i <= 4; i++) { const d = depth(vh * i / 4), b = C.biomeAt(Math.max(OFF, d)); gr.addColorStop(i / 4, d < OFF ? ['#4fd3d6', '#2aa9b8'][d < 2 ? 0 : 1] : C.BIOMES[b].back); }
+    for (let i = 0; i <= 4; i++) { const d = depth(vh * i / 4); gr.addColorStop(i / 4, `rgb(${this.hue(d - OFF, 'back')})`); }
     c.fillStyle = gr; c.fillRect(0, 0, vw, vh);
     for (let y = Math.max(OFF, y0); y <= y1; y++) for (let x = -1; x < W + 1; x += 2) { const h = hash(x, y, 21); if (h > .55) continue; c.fillStyle = h > .27 ? 'rgba(0,0,0,.13)' : 'rgba(255,255,255,.045)'; c.beginPath(); c.ellipse(X(x + h * 3), Y(y + .5), ts * (.4 + h), ts * (.2 + h * .4), 0, 0, TAU); c.fill(); }
     if (y0 > OFF + 2) return;
@@ -217,10 +248,10 @@ export class Renderer {
   }
   private darkness(X: (n: number) => number, Y: (n: number) => number, lights: number[], lamp: number, night: number) {
     const { c, dc, ts, vw, vh, g } = this, p = g.p, w = this.dark.width, h = this.dark.height, k = w / vw;
-    const a = (sy: number) => { const d = (sy - Y(OFF)) / ts; return Math.max(0, Math.min(.955 + night * .02, (d + 1) / 30 + night * .58 * Math.max(0, Math.min(1, (d + 6) / 4)))); };
+    const a = (sy: number) => { const d = (sy - Y(OFF)) / ts; return 1 - (1 - C.gloom(d)) * (1 - night * .7 * Math.max(0, Math.min(1, (d + 6) / 4))); };
     if (a(vh) <= 0) return;
     dc.globalCompositeOperation = 'source-over'; dc.clearRect(0, 0, w, h);
-    const gr = dc.createLinearGradient(0, 0, 0, h); for (let i = 0; i <= 4; i++) { const sy = vh * i / 4; gr.addColorStop(i / 4, S.rgba(C.BIOMES[C.biomeAt((sy - Y(0)) / ts)].dark, a(sy))); }
+    const gr = dc.createLinearGradient(0, 0, 0, h); for (let i = 0; i <= 4; i++) { const sy = vh * i / 4; gr.addColorStop(i / 4, `rgba(${this.hue((sy - Y(OFF)) / ts, 'dark', night)},${a(sy)})`); }
     dc.fillStyle = gr; dc.fillRect(0, 0, w, h); dc.globalCompositeOperation = 'destination-out';
     const lit = (x: number, y: number, r: number, s: number) => { const px = X(x) * k, py = Y(y) * k, R = r * ts * k; if (px < -R || py < -R || px > w + R || py > h + R) return; const q = dc.createRadialGradient(px, py, 0, px, py, R); q.addColorStop(0, `rgba(0,0,0,${s})`); q.addColorStop(.55, `rgba(0,0,0,${s * .8})`); q.addColorStop(1, 'rgba(0,0,0,0)'); dc.fillStyle = q; dc.fillRect(px - R, py - R, R * 2, R * 2); };
     const fl = 1 + Math.sin(g.t * 11) * .012; lit(p.x + .5, p.y + .5, lamp * 1.25 * fl, 1); lit(p.x + .5 + C.DX[p.dir] * lamp * .8, p.y + .5 + C.DY[p.dir] * lamp * .8, lamp * fl, .9);
@@ -228,6 +259,7 @@ export class Renderer {
     c.globalAlpha = 1 - .9 * Math.min(1, p.flare); c.drawImage(this.dark, 0, 0, vw, vh); c.globalAlpha = 1;
   }
   private overlay(X: (n: number) => number, Y: (n: number) => number, x0: number, x1: number, y0: number, y1: number, lamp: number) {
+    this.gauge(Y);
     const { c, ts, g, vw, vh } = this, p = g.p, w = g.w, lv = g.s.lv.lamp, sonar = p.sonar > 0;
     if (g.mode === 'play' && (lv >= 2 || sonar)) for (let y = Math.max(OFF, y0); y <= y1; y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
       const v = w.get(x, y); if (v < C.MINE || v === C.VENT || v === C.BEDROCK || v === C.STATION || v === C.BUBBLE || v === C.KELP || v === C.ICE) continue;

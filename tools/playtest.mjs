@@ -92,6 +92,14 @@ const T = {
       }
     }
   },
+  async laut() { // rasa kedalaman: cahaya memudar pelan, naik ke permukaan bertahap
+    const p = await open(), lum = () => p.evaluate(() => { const c = document.querySelector('#game'), d = c.getContext('2d').getImageData(0, c.height * .7 | 0, c.width, c.height * .25 | 0).data; let s = 0; for (let i = 0; i < d.length; i += 40) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 40) / 3; }); await p.tap('#t-play');
+    await p.evaluate(() => { const g = palung.game; g.s.tips = ['move', 'dig', 'home', 'sk-goldfin', 'low', 'mob', 'fall', 'cur']; g.spawner = () => { }; g.updateSky = () => { }; window.at = (m, clock) => { g.s.clock = clock; g.creatures = []; g.s.lv.hull = 5; g.restat(); const y = 6 + m / 2; for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) g.w.set(11 + i, y + j, 0); g.place(11, y); g.p.o2 = 50; palung.ui.notes = []; palung.ui.toastT = 0; palung.r.first = true; }; });
+    const L = {}; for (const m of [10, 50, 100, 200, 300, 400, 560]) { await p.evaluate(m => at(m, 20), m); await p.waitForTimeout(250); L[m] = Math.round(await lum()); await shot(p, 'laut-' + m); } ok(L[50] > 45 && L[100] > 25 && L[100] < L[10] * .85 && L[560] < 22, `cahaya memudar bertahap ${JSON.stringify(L)}`);
+    await p.evaluate(() => at(30, 170)); await p.waitForTimeout(250); const n = Math.round(await lum()); await shot(p, 'laut-malam'); ok(n > 14 && n < L[50], `malam di perairan dangkal gelap tapi terbaca [${n}]`);
+    await p.evaluate(() => at(200, 20)); await p.waitForTimeout(300); await p.evaluate(() => { palung.game.s.gad.buoy = 3; palung.game.use('buoy'); window.t0 = performance.now(); window.vis = []; const f = () => { const g = palung.game, r = palung.r; if (g.mode === 'rise') { vis.push(((g.p.y + .5) * r.ts + r.oy) / r.vh); requestAnimationFrame(f); } else window.t1 = performance.now(); }; f(); }); await p.waitForTimeout(1500); await shot(p, 'laut-naik'); await p.waitForFunction(() => window.t1, null, { timeout: 9000 }); await p.waitForTimeout(250); ok(await p.evaluate(() => document.querySelector('#dock').hidden), 'permukaan terlihat dulu sebelum dermaga'); await shot(p, 'laut-permukaan'); await p.waitForTimeout(1200);
+    const r = await p.evaluate(() => [Math.round(t1 - t0), Math.min(...vis).toFixed(2), Math.max(...vis).toFixed(2), document.querySelector('#dock').hidden]); ok(r[0] > 2000 && +r[1] > .1 && +r[2] < .95 && !r[3], `naik 200 m bertahap, kapal tetap di layar, lalu dermaga [${r}]`);
+  },
   async tuju() {
     const p = await open({}, () => { palung.game.s.tips = ['mob', 'fall', 'cur', 'move', 'dig', 'home', 'kelp', 'moon', 'ink', 'alpha', 'low', 'auto', 'mine']; }); await p.tap('#t-play'); await p.evaluate(() => { palung.ui.act('mode', 'tap');
       window.sim = (sec, each) => { const g = palung.game; for (let i = 0; i < sec * 60 && g.mode === 'play'; i++) { each?.(g, i); g.update(1 / 60); if (!g.goal) break; } return [g.p.cx, g.p.cy]; };

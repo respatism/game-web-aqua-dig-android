@@ -83,7 +83,9 @@ export class UI {
   // ---------- Panel ----------
   private open(id: string) { for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.hidden = p.id !== id; this.input.enabled = !id; $('toast').classList.toggle('low', !!id); if (id) this.input.reset(); this.confirm = ''; }
   title() { this.open('title'); $('t-play').textContent = this.g.s.dives ? T('Continue') : T('Start diving'); $('t-info').textContent = this.g.s.dives ? T('Deepest {0} m, relics {1}/15', this.g.s.best, this.g.s.relics.length) : T('Dig, grab the treasure, surface before your air runs out.'); }
-  dock(r: Receipt) { this.receipt = r; if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('This sea is almost picked clean. Find new waters under Routes.'), 'good'); }
+  dock(r: Receipt, up = false) {
+    this.receipt = r; if (up) { this.input.enabled = false; setTimeout(() => { if (this.g.mode === 'panel' && this.g.p.cy === 0 && !document.querySelector('.panel:not([hidden])')) this.dock(r); }, 800); return; }
+    if (r.total) this.snd.coin(); this.open('dock'); this.drawDock(); this.preview(); if (this.g.picked) this.toast(T('This sea is almost picked clean. Find new waters under Routes.'), 'good'); }
   private drawDock() {
     const s = this.g.s; this.put('d-money', fmt(s.money));
     const r = this.receipt; $('d-rec').innerHTML = r && r.total ? `<div class="sold">${r.rows.map(x => `<span><img src="${I.oreIcon(x.ore)}" alt="${T(C.ORES[x.ore].name)}">×${x.n}</span>`).join('')}</div><strong>+${fmt(r.total)} ${coin}</strong>` : `<p>${T('Oxygen and hull are full again.')}</p>`;

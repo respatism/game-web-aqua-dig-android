@@ -16,18 +16,31 @@ export class Sound {
       const ac = this.ac = new AC();
       const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination);
       this.out = ac.createGain(); this.out.gain.value = .55; this.out.connect(comp);
-      this.mus = ac.createGain(); this.mus.connect(comp);
-      const len = ac.sampleRate; this.noiseBuf = ac.createBuffer(1, len, len);
+      this.mus = ac.createGain(); this.fil = ac.createBiquadFilter(); this.fil.type = 'lowpass'; this.fil.Q.value = .4; this.fil.frequency.value = 14000; this.mus.connect(this.fil); this.fil.connect(comp);
+      const len = ac.sampleRate * 4; this.noiseBuf = ac.createBuffer(1, len, len);
       const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       // Suara bor yang terus hidup, volumenya diatur tiap frame
       this.dOsc = ac.createOscillator(); this.dOsc.type = 'sawtooth'; this.dFil = ac.createBiquadFilter(); this.dFil.type = 'lowpass';
       this.dGain = ac.createGain(); this.dGain.gain.value = 0; this.nGain = ac.createGain(); this.nGain.gain.value = .5;
       const n = ac.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true; n.connect(this.nGain); this.nGain.connect(this.dFil);
       this.dOsc.connect(this.dFil); this.dFil.connect(this.dGain); this.dGain.connect(this.out); this.dOsc.start(); n.start();
-      this.apply();
+      // Dengung air: makin dalam makin berat
+      this.hum = ac.createGain(); this.hum.gain.value = 0; this.humF = ac.createBiquadFilter(); this.humF.type = 'lowpass'; this.humF.frequency.value = 420; n.connect(this.humF); this.humF.connect(this.hum); this.hum.connect(this.out);
+      this.deep = -2; this.apply();
     } catch { this.ac = undefined; }
   }
   apply() { if (!this.ac) return; this.out.gain.value = this.sfx ? .55 : 0; this.mus.gain.value = this.music ? .32 : 0; }
+  private fil!: BiquadFilterNode; private hum!: GainNode; private humF!: BiquadFilterNode; private deep = -2; private call = 0;
+  /** `d`: -1 di atas air, 0 baru menyelam, 1 di dasar palung. Musik teredam dan dengung air menebal. */
+  dive(d: number) {
+    const ac = this.ac; if (!ac || !this.hum) return; const t = ac.currentTime;
+    if (Math.abs(d - this.deep) > .008) {
+      this.deep = d; const k = Math.sqrt(Math.max(0, d));
+      this.fil.frequency.setTargetAtTime(d < 0 ? 14000 : 3400 - 2500 * k, t, .25); this.hum.gain.setTargetAtTime(d < 0 ? 0 : .1 + k * .2, t, .4); this.humF.frequency.setTargetAtTime(420 - 270 * k, t, .4);
+    }
+    if (d < .06 || !this.call) this.call = t + 9; else if (t > this.call) { this.call = t + 16 + Math.random() * 18; if (d > .5 && Math.random() < .5) this.tone(70, 1.1, 'sawtooth', .05, 46); else { const f = 230 - d * 90; this.tone(f, 1.5, 'sine', .09, f * .62); this.tone(f * .62, 1.9, 'sine', .07, f * .85, 1.3); } }
+  }
+  splash() { this.burst(.55, 3200, .4); this.burst(.9, 900, .25, 1, 'bandpass'); }
   suspend(on: boolean) { if (!this.ac) return; (on ? this.ac.suspend() : this.ac.resume()).catch(() => { }); }
 
   drill(on: boolean, tier: number, load: number) {
@@ -70,7 +83,7 @@ export class Sound {
   fever() { for (let i = 0; i < 9; i++) this.tone(440 * 2 ** (i / 6), .13, 'sawtooth', .1, 440 * 2 ** ((i + 2) / 6), i * .045); }
   sonar() { this.tone(1400, 1.1, 'sine', .3, 1250); this.tone(1400, .9, 'sine', .1, 1250, .35); }
   shield() { this.tone(280, .5, 'sine', .3, 900); }
-  rise() { this.burst(1.3, 2400, .4, 1, 'bandpass'); this.tone(180, 1.3, 'sine', .3, 900); }
+  rise(len = 1.3) { this.burst(len, 2400, .4, 1, 'bandpass'); this.tone(180, len, 'sine', .3, 900); }
   click() { this.tone(620, .05, 'triangle', .15, 480); }
   deny() { this.tone(200, .14, 'square', .1, 150); }
   night() { [196, 185, 147, 98].forEach((f, i) => this.tone(f, .9, 'sine', .3, f * .97, i * .22)); }
