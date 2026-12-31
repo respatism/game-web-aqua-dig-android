@@ -191,7 +191,7 @@ export class Renderer {
     if (g.mode === 'play' && p.cy > OFF) {
       // Penunjuk arah: stasiun berikutnya, relik terdekat (sonar), jantung palung
       const ptr = (x: number, y: number, col: string, label: string) => {
-        const sx = X(x + .5), sy = Y(y + .5), m = ts * .8, top = 150 * this.dpr, bot = vh - (vh > vw ? 215 : 40) * this.dpr; if (sx > m && sx < vw - m && sy > top && sy < bot) return;
+        const sx = X(x + .5), sy = Y(y + .5), m = ts * .8, top = (vh > vw ? 205 : 125) * this.dpr, bot = vh - (vh > vw && g.input.mode === 'dpad' ? 235 : 40) * this.dpr; if (sx > m && sx < vw - m && sy > top && sy < bot) return;
         const cx = Math.max(m, Math.min(vw - m, sx)), cy = Math.max(top, Math.min(bot, sy)), a = Math.atan2(sy - cy, sx - cx); c.save(); c.translate(cx, cy); c.fillStyle = 'rgba(6,34,43,.8)'; c.beginPath(); c.arc(0, 0, ts * .36, 0, TAU); c.fill(); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(ts * .27, 0); c.lineTo(-ts * .12, -ts * .19); c.lineTo(-ts * .12, ts * .19); c.fill(); c.rotate(-a);
         c.font = `800 ${12 * this.dpr}px "Nunito Variable", sans-serif`; c.textAlign = 'center'; c.lineWidth = 3 * this.dpr; c.strokeStyle = '#06222b'; c.fillStyle = '#fff'; const s = `${label} ${Math.round(Math.hypot(x - p.x, y - p.y) * C.M)} m`, tx = Math.max(48 * this.dpr, Math.min(vw - 48 * this.dpr, cx)) - cx; c.strokeText(s, tx, -ts * .46); c.fillText(s, tx, -ts * .46); c.restore();
       };

@@ -17,8 +17,13 @@ export class UI {
   private toastT = 0; private tipT = 0; private tips: string[] = [];
   constructor(private input: Input, private snd: Sound) {
     document.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b) this.act(b.dataset.a!, b.dataset.v ?? '', b); });
-    // Gadget dipicu saat disentuh, bukan saat dilepas, supaya terasa sigap
-    $('gads').addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-g]'); if (b) { e.preventDefault(); this.g.use(b.dataset.g as C.GadKey); } });
+    // Alat hanya aktif bila diketuk lalu dilepas di tombol yang sama. Pakai pointerup (bukan click) supaya jari kedua tetap terbaca saat jari lain mengemudi.
+    const gads = $('gads'); let held: { b: HTMLElement; id: number; x: number; y: number } | null = null;
+    const drop = () => { held?.b.classList.remove('hold'); held = null; };
+    gads.addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-g]'); if (!b || held) return; e.preventDefault(); held = { b, id: e.pointerId, x: e.clientX, y: e.clientY }; b.classList.add('hold'); });
+    addEventListener('pointermove', e => { if (held?.id === e.pointerId && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 14) drop(); });
+    addEventListener('pointerup', e => { if (held?.id !== e.pointerId) return; const k = held.b.dataset.g as C.GadKey; drop(); this.g.use(k); });
+    addEventListener('pointercancel', e => { if (held?.id === e.pointerId) drop(); });
     $('gads').innerHTML = C.GADGETS.map((g, i) => `<button data-g="${g.key}" id="gad-${g.key}" aria-label="${g.name}" title="${g.name} (${i + 1})"><img src="${I.gadIcon(g.key)}" alt=""><b></b></button>`).join('');
   }
   bind(g: Game) { this.g = g; this.applySet(); }
@@ -114,7 +119,7 @@ export class UI {
   private setHtml() {
     const s = this.g.s.set, m: [ControlMode, string, string][] = [['stick', 'Joystick', 'Sentuh dan geser di mana saja'], ['dpad', 'D-pad', 'Empat tombol besar di bawah'], ['tap', 'Tap arah', 'Sentuh di sekitar kapal']];
     const sw = (k: string, n: string) => `<button class="sw" role="switch" aria-checked="${(s as any)[k]}" data-a="set" data-v="${k}">${n}<i></i></button>`;
-    $('p-b').innerHTML = `<h3>Kontrol</h3><div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div><div class="sws">${sw('sfx', 'Efek suara')}${sw('music', 'Musik')}${sw('vibe', 'Getar')}${sw('lefty', 'Tombol alat di kiri')}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'}</button>` : ''}
+    $('p-b').innerHTML = `<h3>Kontrol</h3><div class="modes">${m.map(([k, n, d]) => `<button data-a="mode" data-v="${k}" aria-pressed="${s.mode === k}"><b>${n}</b>${d}</button>`).join('')}</div><div class="sws">${sw('sfx', 'Efek suara')}${sw('music', 'Musik')}${sw('vibe', 'Getar')}${sw('lefty', 'D-pad di kanan')}</div>${document.fullscreenEnabled ? `<button class="alt" data-a="full">${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'}</button>` : ''}
     <details><summary>Pindahkan atau hapus progres</summary><p>Salin kode ini untuk melanjutkan di perangkat atau alamat lain. Untuk memuat, tempel kode lain lalu ketuk Muat.</p><textarea id="code" rows="3" spellcheck="false" aria-label="Kode simpanan"></textarea><div class="two"><button class="alt" data-a="copy">Salin kode</button><button class="alt" data-a="load">Muat kode</button></div><button class="alt danger" data-a="wipe">Hapus semua progres</button></details>`;
   }
   applySet() {
