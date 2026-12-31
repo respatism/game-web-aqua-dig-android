@@ -5,9 +5,10 @@ import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('./dist', import.meta.url))), port = Number(process.env.PORT) || 8080;
+const port = Number(process.env.PORT) || 8080;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
-export function serve() {
+export function serve(dir = './dist') {
+  const root = resolve(fileURLToPath(new URL(dir, import.meta.url)));
   createServer(async (q, s) => {
     try {
       let p = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (p.endsWith('/')) p += 'index.html';

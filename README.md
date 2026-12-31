@@ -4,6 +4,8 @@
 
 Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + TypeScript, tanpa library saat berjalan, tanpa berkas gambar atau suara (semuanya prosedural).
 
+> **Game kedua di repo ini: [Tide Tank](tank/README.md)**, akuarium + pertahanan alien. Setelah deploy tersedia di `/tank/`.
+
 ## Main di Android
 
 ### Lewat GitHub Pages (bisa dipasang sebagai aplikasi)

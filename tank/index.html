@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Tide Tank</title>
+<meta name="claude:search" content="An aquarium tycoon and defense game for phone and desktop, in Indonesian and English. Drop pellets to raise fish from small to emperor, swipe up coins and pearls, upgrade drones and lasers, breed rare morphs, pet your helpers and fight aliens by their weak points. Bright cartoon tank, similar to Insaniquarium.">
+<meta name="description" content="Rawat ikan, panen harta, dan halau alien di akuariummu.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f3440">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tide Tank">
+<meta name="format-detection" content="telephone=no">
+<!--HEAD-->
+</head>
+<body data-mode="demo">
+<main id="tank">
+  <canvas id="cv" aria-label="Tide Tank"></canvas>
+  <div id="hud">
+    <div id="cash" class="chip"><b id="money">0</b><small id="fishn"></small></div>
+    <button id="egg" class="chip" data-a="egg"><img id="eggi" alt=""><b id="eggp"></b></button>
+    <button id="labb" class="chip" data-a="sub:lab"></button>
+    <div id="meters">
+      <div id="threat" class="meter"><i id="threatf"></i><span id="threatt"></span></div>
+      <button id="syn" class="meter" data-a="syn" aria-label="Synergy"><i id="synf"></i><span id="syni"></span><span>Synergy</span></button>
+    </div>
+    <div id="btns"><button id="modb" class="ic" data-a="mods"></button><button id="muteb" class="ic" data-a="mute"></button><button id="pauseb" class="ic" data-a="pause"></button></div>
+  </div>
+  <div id="chips"></div>
+  <div id="banner" role="status"></div>
+  <div id="tip" role="status"></div>
+</main>
+<nav id="dock" class="dock"></nav>
+<div id="modal"></div>
+<div id="toast" role="status"></div>
+<!--SCRIPT-->
+</body>
+</html>

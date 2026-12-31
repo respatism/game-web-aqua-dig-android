@@ -11,6 +11,12 @@
     "start": "node build.mjs && node serve.mjs",
     "icons": "node tools/icons.mjs",
     "test": "node tools/balance.mjs && node build.mjs && node tools/playtest.mjs",
+    "tank": "node tank/build.mjs --serve",
+    "tank:dev": "node tank/build.mjs --watch",
+    "tank:build": "tsc -p tank && node tank/build.mjs",
+    "tank:icons": "node tank/tools/icons.mjs",
+    "tank:test": "node tank/tools/balance.mjs && node tank/build.mjs && node tank/tools/playtest.mjs",
+    "site": "npm run build && npm run tank:build && node -e \"fs.cpSync('tank/dist','dist/tank',{recursive:true})\"",
     "deploy:netlify": "npm run build && npx netlify-cli deploy --prod --dir=dist",
     "deploy:vercel": "npm run build && npx vercel deploy --prod dist",
     "deploy:cloudflare": "npm run build && npx wrangler pages deploy dist --project-name=palung"
