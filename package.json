@@ -5,18 +5,24 @@
   "type": "module",
   "description": "Game menggali dasar laut untuk Android (HTML5 Canvas + TypeScript, PWA).",
   "scripts": {
-    "check": "tsc --noEmit",
-    "build": "tsc --noEmit && node build.mjs",
+    "check": "tsc --noEmit && tsc --noEmit -p suar",
+    "build": "tsc --noEmit && tsc --noEmit -p suar && node build.mjs && node suar/build.mjs",
     "dev": "node build.mjs --watch",
     "start": "node build.mjs && node serve.mjs",
     "icons": "node tools/icons.mjs",
     "test": "node tools/balance.mjs && node build.mjs && node tools/playtest.mjs",
     "deploy:netlify": "npm run build && npx netlify-cli deploy --prod --dir=dist",
     "deploy:vercel": "npm run build && npx vercel deploy --prod dist",
-    "deploy:cloudflare": "npm run build && npx wrangler pages deploy dist --project-name=palung"
+    "deploy:cloudflare": "npm run build && npx wrangler pages deploy dist --project-name=palung",
+    "suar": "node suar/build.mjs && node serve.mjs suar/",
+    "suar:dev": "node suar/build.mjs --watch",
+    "suar:icons": "node suar/tools/icons.mjs",
+    "suar:test": "node suar/tools/bot.mjs && node suar/build.mjs && node suar/tools/playtest.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/figtree": "^6.0.1",
     "@fontsource-variable/nunito": "^6.0.2",
+    "@fontsource/dela-gothic-one": "^6.0.1",
     "@fontsource/lilita-one": "^6.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2"

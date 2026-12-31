@@ -4,6 +4,8 @@
 
 Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + TypeScript, tanpa library saat berjalan, tanpa berkas gambar atau suara (semuanya prosedural).
 
+Repo ini juga berisi game kedua, **Suar Lambat**, di folder [`suar/`](suar/README.md). Ikut terbit di `/suar/`.
+
 ## Main di Android
 
 ### Lewat GitHub Pages (bisa dipasang sebagai aplikasi)

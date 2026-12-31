@@ -1,0 +1,20 @@
+{
+  "id": "/suar-lambat",
+  "name": "Suar Lambat",
+  "short_name": "Suar Lambat",
+  "description": "Cahaya mercusuarmu merambat pelan. Bidik masa depan, bawa kapal pulang.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#170b22",
+  "theme_color": "#170b22",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
