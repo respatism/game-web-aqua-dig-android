@@ -18,7 +18,7 @@ export class Renderer {
   resize() {
     const w = innerWidth, h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr);
     this.vw = this.cv.width = Math.max(1, Math.round(w * this.dpr)); this.vh = this.cv.height = Math.max(1, Math.round(h * this.dpr));
-    this.ts = Math.round(Math.max(34, Math.min(72, Math.min(w / 8.6, h / 8))) * this.dpr);
+    this.ts = Math.round(Math.max(34, Math.min(Math.max(72, Math.min(w / W, h / 9.5)), Math.min(w / 8.6, h / 8))) * this.dpr);
     this.dark.width = Math.ceil(this.vw / 8); this.dark.height = Math.ceil(this.vh / 8);
     this.ores = C.ORES.map((_, i) => { const k = document.createElement('canvas'); k.width = k.height = this.ts; const x = k.getContext('2d')!; x.scale(this.ts, this.ts); x.translate(.5, .5); x.scale(.92, .92); S.ore(x, i); return k; });
     this.first = true;

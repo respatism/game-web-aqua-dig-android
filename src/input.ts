@@ -9,20 +9,23 @@ export class Input {
   private touch = -1; private pid: number | null = null;
   private bx = 0; private by = 0; private t0 = 0;
   private keys: number[] = [];
-  private drag = false;
+  private drag = false; private tapping = false;
   private lastX = 0; private lastY = 0;
 
   constructor(cv: HTMLElement, private stick: HTMLElement, private pad: HTMLElement, onKey: (k: string) => void) {
     cv.addEventListener('pointerdown', e => {
-      if (!this.enabled || this.pid !== null || this.mode === 'dpad') return;
+      if (!this.enabled || this.pid !== null) return;
+      // Mouse selalu memakai klik-tujuan, apa pun mode sentuh yang dipilih
+      const mouse = e.pointerType === 'mouse'; if (mouse ? e.button !== 0 : this.mode === 'dpad') return;
+      this.tapping = mouse || this.mode === 'tap';
       this.pid = e.pointerId; this.t0 = performance.now(); this.drag = false;
       try { cv.setPointerCapture(e.pointerId); } catch { /* pointer sudah lepas */ }
       this.bx = e.clientX; this.by = e.clientY;
-      if (this.mode === 'stick') { this.showStick(0, 0); stick.style.display = 'block'; } else { this.lastX = e.clientX; this.lastY = e.clientY; this.onPoint(e.clientX, e.clientY, true); }
+      if (!this.tapping) { this.showStick(0, 0); stick.style.display = 'block'; } else { this.lastX = e.clientX; this.lastY = e.clientY; this.onPoint(e.clientX, e.clientY, true); }
     });
     cv.addEventListener('pointermove', e => {
       if (e.pointerId !== this.pid) return;
-      if (this.mode === 'tap') { if (Math.hypot(e.clientX - this.bx, e.clientY - this.by) > 14) this.drag = true; this.lastX = e.clientX; this.lastY = e.clientY; return; }
+      if (this.tapping) { if (Math.hypot(e.clientX - this.bx, e.clientY - this.by) > 14) this.drag = true; this.lastX = e.clientX; this.lastY = e.clientY; return; }
       let dx = e.clientX - this.bx, dy = e.clientY - this.by; const d = Math.hypot(dx, dy), max = 52;
       if (d > max) { this.bx += dx * (1 - max / d); this.by += dy * (1 - max / d); dx *= max / d; dy *= max / d; }
       this.touch = d < 12 ? -1 : this.axis(dx, dy); this.showStick(dx, dy);
@@ -44,7 +47,7 @@ export class Input {
 
     const map: Record<string, number> = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
     addEventListener('keydown', e => {
-      if ((e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+      if ((e.target as HTMLElement)?.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
       const d = map[e.code];
       if (d === undefined) { if (!e.repeat) onKey(e.code); return; }
       if (!this.enabled) return;
@@ -65,8 +68,8 @@ export class Input {
   }
   get dir() { return this.keys.length ? this.keys[this.keys.length - 1] : this.touch; }
   /** Jari yang ditahan terus memperbarui tujuan, jadi kapal bisa dituntun seperti menarik benang. */
-  update(_dt: number) { if (this.mode === 'tap' && this.pid !== null && (this.drag || performance.now() - this.t0 > 300)) this.onPoint(this.lastX, this.lastY, false); }
+  update(_dt: number) { if (this.tapping && this.pid !== null && (this.drag || performance.now() - this.t0 > 300)) this.onPoint(this.lastX, this.lastY, false); }
   /** Dipanggil game tiap kapal tiba di petak (dipakai bot di tools/balance.mjs). */
   arrived() { }
-  reset() { this.touch = -1; this.pid = null; this.keys = []; this.stick.style.display = 'none'; this.pad.dataset.d = '-1'; }
+  reset() { this.touch = -1; this.pid = null; this.tapping = false; this.keys = []; this.stick.style.display = 'none'; this.pad.dataset.d = '-1'; }
 }

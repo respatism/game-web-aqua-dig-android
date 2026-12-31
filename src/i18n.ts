@@ -333,6 +333,13 @@ const ID: Record<string, string> = {
   "Sleep till dawn": "Tidur sampai pagi",
   "Wait for night": "Tunggu malam",
   "Return to ship": "Pulang ke kapal induk",
+  "Click a spot to go there, or steer with WASD or the arrow keys.": "Klik satu titik untuk ke sana, atau kemudikan dengan WASD atau tombol panah.",
+  "Click": "Klik",
+  "Go there, or attack a creature": "Pergi ke sana, atau serang makhluk",
+  "Steer (arrow keys work too)": "Kemudi (tombol panah juga bisa)",
+  "Use a gadget": "Pakai alat",
+  "Press the yellow button": "Tekan tombol kuning",
+  "Pause": "Jeda",
 };
 let cur: Lang = 'en';
 export const lang = () => cur;
