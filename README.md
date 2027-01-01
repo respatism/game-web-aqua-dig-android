@@ -1,6 +1,6 @@
 # Fathom: Deep Sea Digger
 
-**Main di sini / play here: https://zaleralexi.github.io/game-web-aqua-dig-android/**
+**Main di sini / play here: https://respatism.github.io/game-web-aqua-dig-android/**
 
 Game menggali dasar laut untuk Android, terinspirasi *Aqua Dig*. HTML5 Canvas + TypeScript, tanpa library saat berjalan, tanpa berkas gambar atau suara (semuanya prosedural).
 
@@ -14,7 +14,7 @@ Buka alamat yang sama di Chrome, Edge, atau Firefox. Klik satu titik untuk ke sa
 1. Setiap push ke branch `main` menjalankan deploy otomatis.
 2. Di repositori: **Settings → Pages → Source: GitHub Actions**. Repo privat butuh paket GitHub berbayar; di paket gratis, jadikan repo publik dulu.
 3. Buka tab **Actions**, jalankan ulang "Deploy ke GitHub Pages" bila proses pertama gagal karena langkah 2 belum aktif.
-4. Buka `https://zaleralexi.github.io/game-web-aqua-dig-android/` di Chrome Android.
+4. Buka `https://respatism.github.io/game-web-aqua-dig-android/` di Chrome Android.
 5. Ketuk **Install app** di layar judul, atau menu ⋮ → **Tambahkan ke Layar Utama**. Setelah itu game bisa dimainkan tanpa internet.
 
 ### Host lain
